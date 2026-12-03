@@ -4,7 +4,7 @@ let diamondEnginePromise;
 function loadDiamondEngine(){
   if(!diamondEnginePromise){
     const load=src=>new Promise((resolve,reject)=>{const script=document.createElement('script');script.src=src;script.onload=resolve;script.onerror=()=>reject(new Error('Model resource unavailable'));document.head.append(script);});
-    diamondEnginePromise=load('three.min.js').then(()=>load('diamond-model.js?v=20261030-quality')).catch(error=>{diamondEnginePromise=null;throw error;});
+    diamondEnginePromise=load('three.min.js').then(()=>load('diamond-model.js?v=20261203-reset')).catch(error=>{diamondEnginePromise=null;throw error;});
   }
   return diamondEnginePromise;
 }

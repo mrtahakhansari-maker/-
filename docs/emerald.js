@@ -102,7 +102,10 @@
     else if(e.pointerType==='mouse'){const r=activeCanvas.getBoundingClientRect();targetY=((e.clientX-r.left)/r.width-.5)*1.5;targetX=initialTilt+((e.clientY-r.top)/r.height-.5)*.6;}
     targetX=Math.max(-1.39,Math.min(1.39,targetX));targetY=((targetY+Math.PI)%(Math.PI*2)+Math.PI*2)%(Math.PI*2)-Math.PI;sync();
   });
-  activeCanvas.addEventListener('pointerup',()=>{dragging=false;});activeCanvas.addEventListener('pointercancel',()=>{dragging=false;});
+  function resetView(){dragging=false;targetX=initialTilt;targetY=0;sync();}
+  activeCanvas.addEventListener('pointerup',resetView);
+  activeCanvas.addEventListener('pointercancel',resetView);
+  activeCanvas.addEventListener('pointerleave',resetView);
   new ResizeObserver(()=>{const r=activeCanvas.getBoundingClientRect();w=r.width;h=r.height;const dpr=drawGL?Math.min(devicePixelRatio||1,1.25):Math.min(devicePixelRatio||1,2);activeCanvas.width=Math.round(w*dpr);activeCanvas.height=Math.round(h*dpr);if(ctx)ctx.setTransform(dpr,0,0,dpr,0,0);schedule();}).observe(activeCanvas);
   new IntersectionObserver(([entry])=>{visible=entry.isIntersecting;schedule();}).observe(root);
   visible=true;
