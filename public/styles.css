@@ -499,6 +499,7 @@
 
     /* ---------- پشتیبانی ---------- */
     .support-grid { display: grid; grid-template-columns: 1.2fr 1fr; gap: var(--sp-5); align-items: start; }
+    .support-single { max-width: 620px; }
     @media (max-width: 880px) { .support-grid { grid-template-columns: 1fr; } }
     .form-grid { display: grid; gap: var(--sp-4); }
     .field label { display: block; font-size: var(--fs-sm); font-weight: 600; margin-bottom: var(--sp-1); }
