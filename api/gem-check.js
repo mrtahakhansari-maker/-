@@ -1,3 +1,5 @@
+import { sessionSecret, verifySession } from '../lib/auth.js';
+
 const allowedOrigins = new Set(['https://mrtahakhansari-maker.github.io', 'https://prestige-gemologist.vercel.app']);
 
 export default async function handler(request, response) {
@@ -5,12 +7,14 @@ export default async function handler(request, response) {
   if (origin && allowedOrigins.has(origin)) {
     response.setHeader('Access-Control-Allow-Origin', origin);
     response.setHeader('Vary', 'Origin');
-    response.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+    response.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
     response.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
   }
   response.setHeader('Cache-Control', 'no-store');
   if (request.method === 'OPTIONS') return response.status(origin && allowedOrigins.has(origin) ? 204 : 403).end();
   if (request.method !== 'POST' || !origin || !allowedOrigins.has(origin)) return response.status(403).json({ error: 'درخواست مجاز نیست.' });
+  const token = request.headers.authorization?.match(/^Bearer (.+)$/)?.[1];
+  if (!verifySession(token, sessionSecret())) return response.status(401).json({ error: 'برای بررسی گوهر ابتدا وارد شوید.' });
   if (!process.env.AVALAI_API_KEY) return response.status(503).json({ error: 'سرویس بررسی گوهر هنوز آماده نیست.' });
 
   const { photos, appearance, transparency, inclusions, mode, measurements, language } = request.body || {};

@@ -116,6 +116,13 @@
   }
   document.getElementById('gem-form').addEventListener('submit', async event => {
     event.preventDefault();
+    let session;
+    try { session = JSON.parse(sessionStorage.getItem('prestige-sms-session-v1') || 'null'); } catch { session = null; }
+    if (!session?.token) {
+      sessionStorage.setItem('prestige-return-after-auth', '#gem-check');
+      location.hash = '#login';
+      return;
+    }
     if (analysisRequest) return;
     result.hidden = false;
     result.textContent = '';
@@ -131,7 +138,7 @@
     try {
       const photos = await Promise.all([...photoFiles.values()].map(encodePhoto));
       const response = await fetch(endpoint, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: controller.signal,
+        method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.token}` }, signal: controller.signal,
         body: JSON.stringify({
           photos, appearance: fields.get('appearance'), transparency: fields.get('transparency'), inclusions: fields.get('inclusions'),
           mode: professionalFields.hidden ? 'ordinary' : 'professional',
@@ -140,6 +147,7 @@
         })
       });
       const data = await response.json();
+      if (response.status === 401) sessionStorage.removeItem('prestige-sms-session-v1');
       if (!response.ok) throw new Error(data.error || 'بررسی انجام نشد.');
       result.textContent = data.answer;
       result.style.whiteSpace = 'pre-wrap';

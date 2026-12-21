@@ -27,5 +27,26 @@ $('#language-search').oninput=e=>{const q=e.target.value.trim().toLocaleLowerCas
 $('#language-button').onclick=()=>{const d=$('#language-dialog');d.showModal();$('#language-button').setAttribute('aria-expanded','true');};
 $('#language-dialog').addEventListener('close',()=>$('#language-button').setAttribute('aria-expanded','false'));
 $('#language-grid').onclick=e=>{const b=e.target.closest('[data-lang]');if(!b)return;const code=b.dataset.lang;applyLanguage(code);if(true){document.cookie=`googtrans=/fa/${code};path=/`;document.cookie=`googtrans=/fa/${code};path=/;domain=${location.hostname}`;location.reload();}else{$('#language-dialog').close();}};
+const smsSessionKey='prestige-sms-session-v1';
+function smsSession(){try{const session=JSON.parse(sessionStorage.getItem(smsSessionKey)||'null');return session&&typeof session.token==='string'&&/^09\d{9}$/.test(session.phone)?session:null;}catch{return null;}}
+accountUI=function(){user=smsSession();$('#btn-login').hidden=!!user;$('#btn-register').hidden=!!user;$('#btn-account').hidden=!user;$('#btn-logout').hidden=!user;$$('[data-private]').forEach(el=>el.hidden=!user);};
+resumeAfterAuth=function(){const destination=sessionStorage.getItem(RETURN_KEY);sessionStorage.removeItem(RETURN_KEY);return destination==='#gem-check'?destination:'#dashboard';};
+renderDashboard=function(){const root=$('#dashboard-root');if(!user){gate(root);return;}root.innerHTML=`<div class="card panel"><h1>حساب کاربری</h1><p>شماره موبایل: <bdi>${esc(user.phone)}</bdi></p><a class="btn btn-primary" href="#gem-check">بررسی گوهر</a></div>`;};
+renderAccount=function(){const root=$('#account-root');if(!user){gate(root);return;}root.innerHTML=`<div class="card panel"><h1>حساب من</h1><p>شماره موبایل: <bdi>${esc(user.phone)}</bdi></p><a href="#dashboard">بازگشت به داشبورد</a></div>`;};
+function renderSmsAuth(root){
+  if(smsSession()){location.hash='home';return;}
+  root.innerHTML=`<div class="card auth-page"><a class="back-link" href="#home">→ بازگشت</a><h1>ورود یا ثبت‌نام</h1><p>شماره موبایل خود را وارد کنید تا کد تأیید برایتان ارسال شود.</p><form class="form-grid" id="sms-form">${phoneInput('sms-phone')}<button class="btn btn-primary" type="submit">دریافت کد</button><p id="sms-status" role="status"></p></form></div>`;
+  const form=$('#sms-form');let mobile='';
+  form.onsubmit=async event=>{event.preventDefault();if(!form.reportValidity())return;const button=form.querySelector('button[type="submit"]');button.disabled=true;form.querySelector('#sms-status').textContent='لطفاً منتظر بمانید…';
+    try{const verifying=!!mobile;const value=verifying?PrestigeStore.phone($('#sms-code').value):PrestigeStore.phone($('#sms-phone').value);if(!verifying&&!/^09\d{9}$/.test(value))throw Error('شماره موبایل باید ۱۱ رقم و با ۰۹ شروع شود.');if(verifying&&!/^\d{6}$/.test(value))throw Error('کد ۶ رقمی را وارد کنید.');
+      const response=await fetch('https://prestige-gemologist.vercel.app/api/otp',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(verifying?{action:'verify',phone:mobile,code:value}:{action:'send',phone:value})});const result=await response.json();if(!response.ok)throw Error(result.error||'درخواست انجام نشد.');
+      if(!verifying){mobile=value;form.innerHTML=`<p>کد به <bdi>${esc(mobile)}</bdi> ارسال شد.</p><label class="field" for="sms-code"><span>کد تأیید</span><input id="sms-code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required dir="ltr"></label><button class="btn btn-primary" type="submit">تأیید و ورود</button><button class="btn btn-ghost" type="button" id="sms-restart">تغییر شماره یا درخواست کد جدید</button><p id="sms-status" role="status"></p>`;$('#sms-restart').onclick=()=>renderSmsAuth(root);}
+      else{sessionStorage.setItem(smsSessionKey,JSON.stringify({phone:result.phone,token:result.token}));accountUI();location.hash=resumeAfterAuth();toast('ورود با موفقیت انجام شد.');}
+    }catch(error){const target=form.querySelector('#sms-status');if(target)target.textContent=error.message||'ارتباط برقرار نشد.';}finally{const current=form.querySelector('button[type="submit"]');if(current)current.disabled=false;}
+  };
+}
+renderLogin=function(){renderSmsAuth($('#login-root'));};
+renderRegister=function(profile=false){renderSmsAuth($(profile?'#register-profile-root':'#register-root'));};
+$('#btn-logout').onclick=()=>{sessionStorage.removeItem(smsSessionKey);PrestigeStore.logout();accountUI();location.hash='home';toast('از حساب خارج شدید.');};
 applyLanguage(localStorage.getItem(langKey)||'fa');
 window.addEventListener('hashchange',route);route();
