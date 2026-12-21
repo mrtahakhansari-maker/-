@@ -85,6 +85,8 @@
   const professionalFields = document.getElementById('gem-professional-fields');
   function setMode(isProfessional) {
     professionalFields.hidden = !isProfessional;
+    document.getElementById('gem-appearance-label').textContent = isProfessional ? 'رنگ گوهر چیست؟' : 'رنگ و طرح';
+    document.getElementById('gem-inclusions-label').textContent = isProfessional ? 'اینکلوژن گوهر چیست؟' : 'آنچه در سطح یا داخل گوهر می‌بینید';
     simple.setAttribute('aria-pressed', String(!isProfessional));
     professional.setAttribute('aria-pressed', String(isProfessional));
     simple.className = 'btn ' + (isProfessional ? 'btn-ghost' : 'btn-primary');
@@ -92,7 +94,6 @@
   }
   simple.addEventListener('click', () => setMode(false));
   professional.addEventListener('click', () => setMode(true));
-  document.querySelector('.gem-camera .plan-note').textContent = 'با زدن دکمه بررسی، عکس‌ها و مشاهدات شما برای تحلیل به سرویس اول‌ای‌آی ارسال می‌شوند. عکس‌ها با ترک صفحه از این صفحه پاک می‌شوند.';
   const result = document.getElementById('gem-result');
   const submit = document.querySelector('#gem-form button[type="submit"]');
   const endpoint = 'https://prestige-gemologist.vercel.app/api/gem-check';
