@@ -1,0 +1,169 @@
+'use strict';
+
+(() => {
+  const page = document.getElementById('page-gem-check');
+  const video = document.getElementById('gem-video');
+  const cameraView = document.getElementById('gem-camera-view');
+  const error = document.getElementById('gem-camera-error');
+  const photos = document.getElementById('gem-photos');
+  const files = document.getElementById('gem-files');
+  let stream = null;
+  let cameraRequest = 0;
+  let analysisRequest = null;
+  const photoFiles = new Map();
+
+  function stopCamera() {
+    cameraRequest += 1;
+    if (stream) stream.getTracks().forEach(track => track.stop());
+    stream = null;
+    video.srcObject = null;
+    cameraView.hidden = true;
+  }
+
+  function addPhoto(blob) {
+    if (photos.children.length >= 3 || !blob.type.startsWith('image/')) return;
+    const url = URL.createObjectURL(blob);
+    const figure = document.createElement('figure');
+    const image = document.createElement('img');
+    const remove = document.createElement('button');
+    image.src = url;
+    image.alt = 'عکس گوهر';
+    remove.type = 'button';
+    remove.className = 'btn btn-ghost btn-sm';
+    remove.textContent = 'حذف عکس';
+    remove.addEventListener('click', () => {
+      URL.revokeObjectURL(url);
+      photoFiles.delete(url);
+      figure.remove();
+    });
+    figure.dataset.url = url;
+    photoFiles.set(url, blob);
+    figure.append(image, remove);
+    photos.append(figure);
+  }
+
+  document.getElementById('gem-open-camera').addEventListener('click', async () => {
+    stopCamera();
+    error.hidden = true;
+    const request = cameraRequest;
+    try {
+      if (!navigator.mediaDevices?.getUserMedia) throw new Error('Camera unavailable');
+      const nextStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
+      if (request !== cameraRequest || !page.classList.contains('active')) {
+        nextStream.getTracks().forEach(track => track.stop());
+        return;
+      }
+      stream = nextStream;
+      video.srcObject = stream;
+      cameraView.hidden = false;
+      await video.play();
+    } catch {
+      if (request === cameraRequest) {
+        stopCamera();
+        error.hidden = false;
+      }
+    }
+  });
+
+  document.getElementById('gem-close-camera').addEventListener('click', stopCamera);
+  document.getElementById('gem-capture').addEventListener('click', () => {
+    if (!video.videoWidth || !video.videoHeight) return;
+    const canvas = document.createElement('canvas');
+    const scale = Math.min(1, 2048 / Math.max(video.videoWidth, video.videoHeight));
+    canvas.width = Math.round(video.videoWidth * scale);
+    canvas.height = Math.round(video.videoHeight * scale);
+    canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
+    canvas.toBlob(blob => { if (blob && page.classList.contains('active')) addPhoto(blob); }, 'image/jpeg', 0.88);
+  });
+  files.addEventListener('change', () => {
+    [...files.files].forEach(addPhoto);
+    files.value = '';
+  });
+
+  const simple = document.getElementById('gem-simple');
+  const professional = document.getElementById('gem-professional');
+  const professionalFields = document.getElementById('gem-professional-fields');
+  function setMode(isProfessional) {
+    professionalFields.hidden = !isProfessional;
+    simple.setAttribute('aria-pressed', String(!isProfessional));
+    professional.setAttribute('aria-pressed', String(isProfessional));
+    simple.className = 'btn ' + (isProfessional ? 'btn-ghost' : 'btn-primary');
+    professional.className = 'btn ' + (isProfessional ? 'btn-primary' : 'btn-ghost');
+  }
+  simple.addEventListener('click', () => setMode(false));
+  professional.addEventListener('click', () => setMode(true));
+  document.querySelector('.gem-camera .plan-note').textContent = 'با زدن دکمه بررسی، عکس‌ها و مشاهدات شما برای تحلیل به سرویس اول‌ای‌آی ارسال می‌شوند. عکس‌ها با ترک صفحه از این صفحه پاک می‌شوند.';
+  const result = document.getElementById('gem-result');
+  const submit = document.querySelector('#gem-form button[type="submit"]');
+  const endpoint = 'https://prestige-gemologist.vercel.app/api/gem-check';
+  function encodePhoto(blob) {
+    return new Promise((resolve, reject) => {
+      const image = new Image();
+      const url = URL.createObjectURL(blob);
+      image.onload = () => {
+        URL.revokeObjectURL(url);
+        const scale = Math.min(1, 1000 / Math.max(image.width, image.height));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.round(image.width * scale);
+        canvas.height = Math.round(image.height * scale);
+        canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
+        resolve(canvas.toDataURL('image/jpeg', 0.75));
+      };
+      image.onerror = () => { URL.revokeObjectURL(url); reject(new Error('خواندن عکس ممکن نیست.')); };
+      image.src = url;
+    });
+  }
+  document.getElementById('gem-form').addEventListener('submit', async event => {
+    event.preventDefault();
+    if (analysisRequest) return;
+    result.hidden = false;
+    result.textContent = '';
+    if (!photoFiles.size || photoFiles.size > 3) {
+      result.textContent = 'برای بررسی یک تا سه عکس انتخاب کنید.';
+      return;
+    }
+    const controller = new AbortController();
+    analysisRequest = controller;
+    submit.disabled = true;
+    result.textContent = 'در حال بررسی عکس‌ها…';
+    const fields = new FormData(event.currentTarget);
+    try {
+      const photos = await Promise.all([...photoFiles.values()].map(encodePhoto));
+      const response = await fetch(endpoint, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: controller.signal,
+        body: JSON.stringify({
+          photos, appearance: fields.get('appearance'), transparency: fields.get('transparency'), inclusions: fields.get('inclusions'),
+          mode: professionalFields.hidden ? 'ordinary' : 'professional',
+          measurements: { sg: fields.get('sg'), ri: fields.get('ri'), polariscope: fields.get('polariscope') },
+          language: localStorage.getItem('prestige-language') || 'fa'
+        })
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'بررسی انجام نشد.');
+      result.textContent = data.answer;
+      result.style.whiteSpace = 'pre-wrap';
+    } catch (failure) {
+      if (failure.name !== 'AbortError') result.textContent = failure.message || 'ارتباط برقرار نشد. دوباره تلاش کنید.';
+    } finally {
+      if (analysisRequest === controller) { analysisRequest = null; submit.disabled = false; }
+    }
+  });
+
+  function clearSession() {
+    if (analysisRequest) analysisRequest.abort();
+    analysisRequest = null;
+    submit.disabled = false;
+    stopCamera();
+    [...photos.children].forEach(figure => URL.revokeObjectURL(figure.dataset.url));
+    photoFiles.clear();
+    photos.replaceChildren();
+    document.getElementById('gem-form').reset();
+    document.getElementById('gem-result').hidden = true;
+    error.hidden = true;
+    setMode(false);
+  }
+  window.addEventListener('hashchange', () => {
+    if (location.hash.split('?')[0] !== '#gem-check') clearSession();
+  });
+  window.addEventListener('pagehide', clearSession);
+})();
