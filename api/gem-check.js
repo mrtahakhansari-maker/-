@@ -26,7 +26,7 @@ export default async function handler(request, response) {
     } : undefined,
     language: clean(language, 20) || 'fa'
   };
-  const instruction = `You help users inspect gemstones. Respond in the language identified by the language code in the observations. Use plain, direct language; in professional mode use appropriate gemological terms. Give a few plausible possibilities, explain visible observations separately from assumptions, and suggest non-destructive next observations or tests appropriate to transparency. Never claim identification, natural origin, treatment, value, or numerical probabilities from a photo alone. Do not recommend destructive scratch tests. If the photo is insufficient, say so. Observations: ${JSON.stringify(details)}`;
+  const instruction = `You help users inspect gemstones. Respond in the language identified by the language code in the observations. Use plain text without Markdown. In ordinary mode, use simple language and suggest only observations and photos requiring no gemological instruments; do not request measurements such as refractive index or specific gravity. In professional mode use appropriate gemological terms and measurements. Give a few plausible possibilities, explain visible observations separately from assumptions, and suggest non-destructive next observations appropriate to transparency. Never claim identification, natural origin, treatment, value, or numerical probabilities from a photo alone. Do not recommend destructive scratch tests. If the photo is insufficient, say so. Observations: ${JSON.stringify(details)}`;
   try {
     const upstream = await fetch('https://api.avalai.ir/v1/responses', {
       method: 'POST',
