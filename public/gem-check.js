@@ -20,8 +20,9 @@
     cameraView.hidden = true;
   }
 
-  function addPhoto(blob) {
-    if (photos.children.length >= 3 || !blob.type.startsWith('image/')) return;
+  function addPhoto(blob, source) {
+    if (!blob.type.startsWith('image/')) return;
+    if ([...photoFiles.values()].filter(photo => photo.source === source).length >= (source === 'camera' ? 6 : 4)) return;
     const url = URL.createObjectURL(blob);
     const figure = document.createElement('figure');
     const image = document.createElement('img');
@@ -37,7 +38,7 @@
       figure.remove();
     });
     figure.dataset.url = url;
-    photoFiles.set(url, blob);
+    photoFiles.set(url, { blob, source });
     figure.append(image, remove);
     photos.append(figure);
   }
@@ -60,6 +61,7 @@
     } catch {
       if (request === cameraRequest) {
         stopCamera();
+        error.textContent = 'دوربین در دسترس نیست. مجوز دوربین و اتصال امن را بررسی کنید یا از فایل‌ها عکس انتخاب کنید.';
         error.hidden = false;
       }
     }
@@ -68,15 +70,29 @@
   document.getElementById('gem-close-camera').addEventListener('click', stopCamera);
   document.getElementById('gem-capture').addEventListener('click', () => {
     if (!video.videoWidth || !video.videoHeight) return;
+    if ([...photoFiles.values()].filter(photo => photo.source === 'camera').length >= 6) {
+      error.textContent = 'حداکثر ۶ عکس با دوربین بگیرید.';
+      error.hidden = false;
+      return;
+    }
+    error.hidden = true;
     const canvas = document.createElement('canvas');
     const scale = Math.min(1, 2048 / Math.max(video.videoWidth, video.videoHeight));
     canvas.width = Math.round(video.videoWidth * scale);
     canvas.height = Math.round(video.videoHeight * scale);
     canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
-    canvas.toBlob(blob => { if (blob && page.classList.contains('active')) addPhoto(blob); }, 'image/jpeg', 0.88);
+    canvas.toBlob(blob => { if (blob && page.classList.contains('active')) addPhoto(blob, 'camera'); }, 'image/jpeg', 0.88);
   });
   files.addEventListener('change', () => {
-    [...files.files].forEach(addPhoto);
+    const selected = [...files.files];
+    const existing = [...photoFiles.values()].filter(photo => photo.source === 'file').length;
+    if (selected.length + existing > 4) {
+      error.textContent = 'حداکثر ۴ عکس از فایل‌ها انتخاب کنید.';
+      error.hidden = false;
+    } else {
+      error.hidden = true;
+      selected.forEach(file => addPhoto(file, 'file'));
+    }
     files.value = '';
   });
 
@@ -103,12 +119,12 @@
       const url = URL.createObjectURL(blob);
       image.onload = () => {
         URL.revokeObjectURL(url);
-        const scale = Math.min(1, 1000 / Math.max(image.width, image.height));
+        const scale = Math.min(1, 700 / Math.max(image.width, image.height));
         const canvas = document.createElement('canvas');
         canvas.width = Math.round(image.width * scale);
         canvas.height = Math.round(image.height * scale);
         canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
-        resolve(canvas.toDataURL('image/jpeg', 0.75));
+        resolve(canvas.toDataURL('image/jpeg', 0.65));
       };
       image.onerror = () => { URL.revokeObjectURL(url); reject(new Error('خواندن عکس ممکن نیست.')); };
       image.src = url;
@@ -126,8 +142,15 @@
     if (analysisRequest) return;
     result.hidden = false;
     result.textContent = '';
-    if (!photoFiles.size || photoFiles.size > 3) {
-      result.textContent = 'برای بررسی یک تا سه عکس انتخاب کنید.';
+    const selectedPhotos = [...photoFiles.values()];
+    const cameraCount = selectedPhotos.filter(photo => photo.source === 'camera').length;
+    const fileCount = selectedPhotos.filter(photo => photo.source === 'file').length;
+    if (cameraCount > 0 && (cameraCount < 3 || cameraCount > 6)) {
+      result.textContent = 'برای عکس‌های دوربین، حداقل ۳ و حداکثر ۶ عکس بگیرید.';
+      return;
+    }
+    if ((!cameraCount && !fileCount) || fileCount > 4) {
+      result.textContent = 'از فایل‌ها ۱ تا ۴ عکس انتخاب کنید یا با دوربین ۳ تا ۶ عکس بگیرید.';
       return;
     }
     const controller = new AbortController();
@@ -136,11 +159,11 @@
     result.textContent = 'در حال بررسی عکس‌ها…';
     const fields = new FormData(event.currentTarget);
     try {
-      const photos = await Promise.all([...photoFiles.values()].map(encodePhoto));
+      const photos = await Promise.all(selectedPhotos.map(photo => encodePhoto(photo.blob)));
       const response = await fetch(endpoint, {
         method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.token}` }, signal: controller.signal,
         body: JSON.stringify({
-          photos, appearance: fields.get('appearance'), transparency: fields.get('transparency'), inclusions: fields.get('inclusions'),
+          photos, photoSources: selectedPhotos.map(photo => photo.source), appearance: fields.get('appearance'), transparency: fields.get('transparency'), inclusions: fields.get('inclusions'),
           mode: professionalFields.hidden ? 'ordinary' : 'professional',
           measurements: { sg: fields.get('sg'), ri: fields.get('ri'), polariscope: fields.get('polariscope') },
           language: localStorage.getItem('prestige-language') || 'fa'

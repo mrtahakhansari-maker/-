@@ -26,7 +26,7 @@ test('gem analysis forwards photos and returns model output without leaking the 
   };
   try {
     const res = response();
-    await handler({ method: 'POST', headers: { origin: 'https://mrtahakhansari-maker.github.io', authorization: `Bearer ${issueSession('09123456789', sessionSecret())}` }, body: { photos: ['data:image/jpeg;base64,YWJj'], mode: 'ordinary', language: 'fa' } }, res);
+    await handler({ method: 'POST', headers: { origin: 'https://mrtahakhansari-maker.github.io', authorization: `Bearer ${issueSession('09123456789', sessionSecret())}` }, body: { photos: ['data:image/jpeg;base64,YWJj'], photoSources: ['file'], mode: 'ordinary', language: 'fa' } }, res);
     assert.equal(res.code, 200);
     assert.deepEqual(res.body, { answer: 'احتمال کوارتز' });
     assert.equal(forwarded.payload.model, 'muse-ember-1.1');
@@ -38,6 +38,27 @@ test('gem analysis forwards photos and returns model output without leaking the 
     else process.env.AVALAI_API_KEY = previousKey;
     if (previousSession === undefined) delete process.env.OTPY_API_KEY;
     else process.env.OTPY_API_KEY = previousSession;
+  }
+});
+
+test('gem analysis enforces separate camera and file limits', async () => {
+  const previousKey = process.env.AVALAI_API_KEY;
+  const previousSession = process.env.OTPY_API_KEY;
+  const previousFetch = globalThis.fetch;
+  process.env.AVALAI_API_KEY = 'test-secret';
+  process.env.OTPY_API_KEY = 'test-session-secret';
+  globalThis.fetch = async () => ({ ok: true, json: async () => ({ output: [{ content: [{ type: 'output_text', text: 'پاسخ' }] }] }) });
+  try {
+    const headers = { origin: 'https://mrtahakhansari-maker.github.io', authorization: `Bearer ${issueSession('09123456789', sessionSecret())}` };
+    for (const [sources, expected] of [[['file'], 200], [Array(4).fill('file'), 200], [Array(5).fill('file'), 400], [Array(2).fill('camera'), 400], [Array(3).fill('camera'), 200], [Array(6).fill('camera'), 200], [Array(7).fill('camera'), 400], [['camera', 'camera', 'camera', 'file'], 200]]) {
+      const res = response();
+      await handler({ method: 'POST', headers, body: { photos: sources.map(() => 'data:image/jpeg;base64,YWJj'), photoSources: sources } }, res);
+      assert.equal(res.code, expected, sources.join(','));
+    }
+  } finally {
+    globalThis.fetch = previousFetch;
+    if (previousKey === undefined) delete process.env.AVALAI_API_KEY; else process.env.AVALAI_API_KEY = previousKey;
+    if (previousSession === undefined) delete process.env.OTPY_API_KEY; else process.env.OTPY_API_KEY = previousSession;
   }
 });
 

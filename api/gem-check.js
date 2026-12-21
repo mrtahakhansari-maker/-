@@ -17,9 +17,11 @@ export default async function handler(request, response) {
   if (!verifySession(token, sessionSecret())) return response.status(401).json({ error: 'برای بررسی گوهر ابتدا وارد شوید.' });
   if (!process.env.AVALAI_API_KEY) return response.status(503).json({ error: 'سرویس بررسی گوهر هنوز آماده نیست.' });
 
-  const { photos, appearance, transparency, inclusions, mode, measurements, language } = request.body || {};
-  if (!Array.isArray(photos) || photos.length < 1 || photos.length > 3 || photos.some(photo => typeof photo !== 'string' || !/^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/.test(photo) || photo.length > 1000000)) {
-    return response.status(400).json({ error: 'یک تا سه عکس معتبر انتخاب کنید.' });
+  const { photos, photoSources, appearance, transparency, inclusions, mode, measurements, language } = request.body || {};
+  const cameraCount = Array.isArray(photoSources) ? photoSources.filter(source => source === 'camera').length : 0;
+  const fileCount = Array.isArray(photoSources) ? photoSources.filter(source => source === 'file').length : 0;
+  if (!Array.isArray(photos) || photos.length < 1 || photos.length > 10 || !Array.isArray(photoSources) || photoSources.length !== photos.length || cameraCount + fileCount !== photos.length || (cameraCount > 0 && (cameraCount < 3 || cameraCount > 6)) || fileCount > 4 || photos.some(photo => typeof photo !== 'string' || !/^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/.test(photo) || photo.length > 350000)) {
+    return response.status(400).json({ error: 'از فایل‌ها ۱ تا ۴ عکس یا با دوربین ۳ تا ۶ عکس معتبر انتخاب کنید.' });
   }
   const clean = (value, max) => typeof value === 'string' ? value.slice(0, max) : '';
   const details = {
@@ -30,7 +32,7 @@ export default async function handler(request, response) {
     } : undefined,
     language: clean(language, 20) || 'fa'
   };
-  const instruction = `You help users inspect gemstones. Respond in the language identified by the language code in the observations. Use plain text without Markdown. In ordinary mode, use simple language and suggest only observations and photos requiring no gemological instruments; do not request measurements such as refractive index or specific gravity. In professional mode use appropriate gemological terms and measurements. Give a few plausible possibilities, explain visible observations separately from assumptions, and suggest non-destructive next observations appropriate to transparency. When observable features and supplied measurements meaningfully support one possibility over the others, explicitly name it as the leading possibility, explain which evidence supports it, and list the alternatives afterward. If the evidence does not distinguish the possibilities, clearly say no option can be favored and explain what observation or test could help distinguish them; do not invent a ranking. Never claim identification, natural origin, treatment, value, or numerical probabilities from a photo alone. Do not recommend destructive scratch tests. If the photo is insufficient, say so. Observations: ${JSON.stringify(details)}`;
+  const instruction = `You help users inspect gemstones. Respond in the language identified by the language code in the observations, in plain text without Markdown. Be concise: aim for about half the length of a typical answer, approximately 4–6 short lines per stone. Name the most likely candidate clearly first when the evidence supports a preference, give one brief reason, then mention up to two alternatives. If the evidence does not distinguish candidates, say so rather than inventing a ranking. If multiple distinct stones are shown or the user asks about multiple stones, address each separately and give the leading possibility and alternatives for each where justified. End with one specific useful photo or non-destructive test to improve the assessment. In ordinary mode use simple language and suggest only observations or photos without gemological instruments. In professional mode use appropriate gemological terms and measurements. Never claim definitive identification, natural origin, treatment, value, or numerical probabilities from a photo alone. Do not recommend destructive scratch tests. If the photos are insufficient, say so. Observations: ${JSON.stringify(details)}`;
   try {
     const upstream = await fetch('https://api.avalai.ir/v1/responses', {
       method: 'POST',
