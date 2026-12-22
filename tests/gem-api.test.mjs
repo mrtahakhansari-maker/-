@@ -31,6 +31,10 @@ test('gem analysis forwards photos and returns model output without leaking the 
     assert.deepEqual(res.body, { answer: 'احتمال کوارتز' });
     assert.equal(forwarded.payload.model, 'muse-ember-1.1');
     assert.equal(forwarded.payload.input[0].content[1].image_url, 'data:image/jpeg;base64,YWJj');
+    const instruction = forwarded.payload.input[0].content[0].text;
+    assert.match(instruction, /short conclusion naming the leading possible gemstone/);
+    assert.match(instruction, /Numerical percentages or probabilities cannot be reliably calculated/);
+    assert.match(instruction, /If no stone is visible or photos are insufficient/);
     assert.equal(JSON.stringify(res.body).includes('test-secret'), false);
   } finally {
     globalThis.fetch = previousFetch;
