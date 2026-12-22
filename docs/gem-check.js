@@ -4,6 +4,7 @@
   const page = document.getElementById('page-gem-check');
   const video = document.getElementById('gem-video');
   const cameraView = document.getElementById('gem-camera-view');
+  const cameraButton = document.getElementById('gem-open-camera');
   const error = document.getElementById('gem-camera-error');
   const photos = document.getElementById('gem-photos');
   const files = document.getElementById('gem-files');
@@ -18,6 +19,9 @@
     stream = null;
     video.srcObject = null;
     cameraView.hidden = true;
+    cameraButton.textContent = 'باز کردن دوربین';
+    cameraButton.setAttribute('aria-pressed', 'false');
+    cameraButton.disabled = false;
   }
 
   function addPhoto(blob, source) {
@@ -43,10 +47,16 @@
     photos.append(figure);
   }
 
-  document.getElementById('gem-open-camera').addEventListener('click', async () => {
+  cameraButton.addEventListener('click', async () => {
+    if (stream) {
+      stopCamera();
+      error.hidden = true;
+      return;
+    }
     stopCamera();
     error.hidden = true;
     const request = cameraRequest;
+    cameraButton.disabled = true;
     try {
       if (!navigator.mediaDevices?.getUserMedia) throw new Error('Camera unavailable');
       const nextStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
@@ -58,16 +68,21 @@
       video.srcObject = stream;
       cameraView.hidden = false;
       await video.play();
+      if (request === cameraRequest) {
+        cameraButton.textContent = 'بستن دوربین';
+        cameraButton.setAttribute('aria-pressed', 'true');
+      }
     } catch {
       if (request === cameraRequest) {
         stopCamera();
         error.textContent = 'دوربین در دسترس نیست. مجوز دوربین و اتصال امن را بررسی کنید یا از فایل‌ها عکس انتخاب کنید.';
         error.hidden = false;
       }
+    } finally {
+      if (request === cameraRequest) cameraButton.disabled = false;
     }
   });
 
-  document.getElementById('gem-close-camera').addEventListener('click', stopCamera);
   document.getElementById('gem-capture').addEventListener('click', () => {
     if (!video.videoWidth || !video.videoHeight) return;
     if ([...photoFiles.values()].filter(photo => photo.source === 'camera').length >= 6) {
