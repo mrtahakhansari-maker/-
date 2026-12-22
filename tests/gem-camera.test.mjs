@@ -50,6 +50,8 @@ test('camera controls follow available cameras and hardware capabilities', async
   vm.runInNewContext(prefix, { document: { getElementById: element }, navigator });
   await element('gem-open-camera').handlers.click();
   await new Promise(resolve => setImmediate(resolve));
+  assert.equal(requests[0].video.width.ideal, 16384);
+  assert.equal(requests[0].video.height.ideal, 16384);
   assert.equal(element('gem-switch-camera').hidden, true);
   assert.equal(element('gem-torch').hidden, true);
   devices = [...devices, { kind: 'videoinput', deviceId: 'back', label: 'Rear macro' }];
@@ -136,4 +138,22 @@ test('camera photos use portrait ratio on touch devices and landscape on laptops
     await context.cropPhoto({}, 1920, 1080);
     assert.ok(Math.abs(canvas.width / canvas.height - expected) < 0.002);
   }
+});
+
+test('high resolution still capture retries with compatible settings', async () => {
+  const source = fs.readFileSync('docs/gem-check.js', 'utf8');
+  const helper = source.slice(source.indexOf('  async function takeCameraPhoto('), source.indexOf('  function loadCapturedPhoto('));
+  const context = {};
+  vm.runInNewContext(helper + '\nthis.takeCameraPhoto = takeCameraPhoto;', context);
+  const requests = [];
+  const capture = { async takePhoto(settings) {
+    requests.push(settings);
+    if (requests.length === 1) throw new Error('Unsupported dimensions');
+    return 'photo';
+  } };
+  assert.equal(await context.takeCameraPhoto(capture, true, { imageWidth: 8000, imageHeight: 6000 }), 'photo');
+  assert.equal(requests[0].imageWidth, 8000);
+  assert.equal(requests[0].fillLightMode, 'flash');
+  assert.equal(requests[1].fillLightMode, 'flash');
+  assert.equal(requests[1].imageWidth, undefined);
 });

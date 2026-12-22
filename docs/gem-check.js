@@ -21,6 +21,7 @@
   let cameras = [];
   let currentCamera = '';
   let imageCapture = null;
+  let photoSettings = {};
   let flashEnabled = false;
   let expanded = false;
   let photoParent = null;
@@ -103,6 +104,7 @@
     cameras = [];
     currentCamera = '';
     imageCapture = null;
+    photoSettings = {};
     flashEnabled = false;
     [switchCamera, macroButton, torchButton, flashButton].forEach(button => { button.hidden = true; });
     torchButton.setAttribute('aria-pressed', 'false');
@@ -161,8 +163,10 @@
         const capture = new ImageCapture(track);
         const capabilities = await capture.getPhotoCapabilities();
         if (request !== cameraRequest || stream !== nextStream) return;
+        imageCapture = capture;
+        if (Number.isFinite(capabilities.imageWidth?.max)) photoSettings.imageWidth = capabilities.imageWidth.max;
+        if (Number.isFinite(capabilities.imageHeight?.max)) photoSettings.imageHeight = capabilities.imageHeight.max;
         if (capabilities.fillLightMode?.includes('flash')) {
-          imageCapture = capture;
           flashButton.hidden = false;
         }
       }
@@ -177,7 +181,7 @@
     try {
       if (!navigator.mediaDevices?.getUserMedia) throw new Error('Camera unavailable');
       const constraints = deviceId ? { deviceId: { exact: deviceId } } : { facingMode: { ideal: 'environment' } };
-      const nextStream = await navigator.mediaDevices.getUserMedia({ video: constraints, audio: false });
+      const nextStream = await navigator.mediaDevices.getUserMedia({ video: { ...constraints, width: { ideal: 16384 }, height: { ideal: 16384 } }, audio: false });
       if (request !== cameraRequest || !page.classList.contains('active')) {
         nextStream.getTracks().forEach(track => track.stop());
         return;
@@ -269,12 +273,22 @@
     const ratio = portrait ? 9 / 16 : 16 / 9;
     const cropWidth = Math.min(width, height * ratio);
     const cropHeight = cropWidth / ratio;
-    const scale = Math.min(1, 2048 / Math.max(cropWidth, cropHeight));
+    const scale = Math.min(1, 4096 / Math.max(cropWidth, cropHeight));
     const canvas = document.createElement('canvas');
     canvas.width = Math.round(cropWidth * scale);
     canvas.height = Math.round(cropHeight * scale);
     canvas.getContext('2d').drawImage(source, (width - cropWidth) / 2, (height - cropHeight) / 2, cropWidth, cropHeight, 0, 0, canvas.width, canvas.height);
-    return new Promise((resolve, reject) => canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('Unable to create photo')), 'image/jpeg', 0.88));
+    return new Promise((resolve, reject) => canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('Unable to create photo')), 'image/jpeg', 0.95));
+  }
+
+  async function takeCameraPhoto(capture, flash, settings) {
+    const base = flash ? { fillLightMode: 'flash' } : {};
+    try {
+      return await capture.takePhoto({ ...base, ...settings });
+    } catch (failure) {
+      if (!Object.keys(settings).length) throw failure;
+      return capture.takePhoto(base);
+    }
   }
 
   function loadCapturedPhoto(blob) {
@@ -300,8 +314,15 @@
     const captureButton = document.getElementById('gem-capture');
     captureButton.disabled = true;
     try {
-      const image = usingFlash ? await loadCapturedPhoto(await imageCapture.takePhoto({ fillLightMode: 'flash' })) : video;
-      const blob = await cropPhoto(image, usingFlash ? image.naturalWidth : video.videoWidth, usingFlash ? image.naturalHeight : video.videoHeight);
+      let image = video;
+      if (imageCapture && typeof imageCapture.takePhoto === 'function') {
+        try {
+          image = await loadCapturedPhoto(await takeCameraPhoto(imageCapture, usingFlash, photoSettings));
+        } catch (failure) {
+          if (usingFlash) throw failure;
+        }
+      }
+      const blob = await cropPhoto(image, image === video ? video.videoWidth : image.naturalWidth, image === video ? video.videoHeight : image.naturalHeight);
       if (stream === activeStream && page.classList.contains('active')) addPhoto(blob, 'camera');
     } catch {
       if (stream === activeStream) { error.textContent = usingFlash ? 'عکس‌برداری با فلش ممکن نشد. فلش را خاموش کنید و دوباره تلاش کنید.' : 'عکس‌برداری ممکن نشد. دوباره تلاش کنید.'; error.hidden = false; }
