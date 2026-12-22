@@ -132,8 +132,7 @@
   }
   document.getElementById('gem-form').addEventListener('submit', async event => {
     event.preventDefault();
-    let session;
-    try { session = JSON.parse(sessionStorage.getItem('prestige-sms-session-v1') || 'null'); } catch { session = null; }
+    const session = SmsSession.read();
     if (!session?.token) {
       sessionStorage.setItem('prestige-return-after-auth', '#gem-check');
       location.hash = '#login';
@@ -170,7 +169,12 @@
         })
       });
       const data = await response.json();
-      if (response.status === 401) sessionStorage.removeItem('prestige-sms-session-v1');
+      if (response.status === 401) {
+        SmsSession.clear();
+        sessionStorage.setItem('prestige-return-after-auth', '#gem-check');
+        location.hash = '#login';
+        return;
+      }
       if (!response.ok) throw new Error(data.error || 'بررسی انجام نشد.');
       result.textContent = data.answer;
       result.style.whiteSpace = 'pre-wrap';
