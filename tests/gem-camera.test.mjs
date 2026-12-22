@@ -54,8 +54,13 @@ test('camera controls follow available cameras and hardware capabilities', async
   assert.equal(requests[0].video.height.ideal, 16384);
   assert.equal(element('gem-switch-camera').hidden, true);
   assert.equal(element('gem-torch').hidden, true);
+  assert.equal(element('gem-macro').hidden, false);
+  await element('gem-macro').handlers.click();
+  assert.equal(element('gem-macro-hint').hidden, false);
+  assert.equal(requests.length, 1);
   devices = [...devices, { kind: 'videoinput', deviceId: 'back', label: 'Rear macro' }];
   element('gem-open-camera').handlers.click();
+  assert.equal(element('gem-macro-hint').hidden, true);
   await element('gem-open-camera').handlers.click();
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(element('gem-switch-camera').hidden, false);

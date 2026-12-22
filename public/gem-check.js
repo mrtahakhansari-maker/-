@@ -10,6 +10,7 @@
   const files = document.getElementById('gem-files');
   const switchCamera = document.getElementById('gem-switch-camera');
   const macroButton = document.getElementById('gem-macro');
+  const macroHint = document.getElementById('gem-macro-hint');
   const torchButton = document.getElementById('gem-torch');
   const flashButton = document.getElementById('gem-flash');
   const cameraFrame = document.getElementById('gem-camera-frame');
@@ -105,6 +106,8 @@
     currentCamera = '';
     imageCapture = null;
     photoSettings = {};
+    macroHint.hidden = true;
+    macroButton.setAttribute('aria-pressed', 'false');
     flashEnabled = false;
     [switchCamera, macroButton, torchButton, flashButton].forEach(button => { button.hidden = true; });
     torchButton.setAttribute('aria-pressed', 'false');
@@ -155,7 +158,6 @@
         if (request !== cameraRequest || stream !== nextStream) return;
         cameras = devices.filter(device => device.kind === 'videoinput' && device.deviceId);
         switchCamera.hidden = new Set(cameras.map(device => device.deviceId)).size < 2;
-        macroButton.hidden = !cameras.some(device => /macro|ماکرو/i.test(device.label) && device.deviceId !== currentCamera);
       }
     } catch {}
     try {
@@ -189,6 +191,7 @@
       stream = nextStream;
       video.srcObject = stream;
       cameraView.hidden = false;
+      macroButton.hidden = false;
       await video.play();
       if (request === cameraRequest) {
         cameraButton.textContent = 'بستن دوربین';
@@ -219,9 +222,18 @@
     const next = cameras[(index + 1) % cameras.length];
     if (next) return startCamera(next.deviceId);
   });
-  macroButton.addEventListener('click', () => {
+  macroButton.addEventListener('click', async () => {
+    if (!macroHint.hidden) {
+      macroHint.hidden = true;
+      macroButton.setAttribute('aria-pressed', 'false');
+      return;
+    }
     const macro = cameras.find(device => /macro|ماکرو/i.test(device.label) && device.deviceId !== currentCamera);
-    if (macro) return startCamera(macro.deviceId);
+    if (macro) await startCamera(macro.deviceId);
+    if (stream) {
+      macroHint.hidden = false;
+      macroButton.setAttribute('aria-pressed', 'true');
+    }
   });
   torchButton.addEventListener('click', async () => {
     const activeStream = stream;
