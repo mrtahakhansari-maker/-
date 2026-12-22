@@ -26,3 +26,44 @@ test('camera button opens once and closes the active stream', async () => {
   assert.equal(stopped, 1);
   assert.equal(calls, 1);
 });
+
+test('camera controls follow available cameras and hardware capabilities', async () => {
+  const source = fs.readFileSync('docs/gem-check.js', 'utf8');
+  const prefix = source.slice(0, source.indexOf("  document.getElementById('gem-capture')")) + '\n})();';
+  const elements = new Map();
+  const element = id => {
+    if (!elements.has(id)) elements.set(id, { hidden: true, disabled: false, handlers: {}, attributes: {}, classList: { contains: () => true }, addEventListener(name, callback) { this.handlers[name] = callback; }, setAttribute(name, value) { this.attributes[name] = value; }, getAttribute(name) { return this.attributes[name]; }, play: async () => {} });
+    return elements.get(id);
+  };
+  let devices = [{ kind: 'videoinput', deviceId: 'front', label: 'Front' }];
+  const requests = [];
+  const applied = [];
+  const navigator = { mediaDevices: {
+    async enumerateDevices() { return devices; },
+    async getUserMedia(constraints) {
+      requests.push(constraints);
+      const deviceId = constraints.video.deviceId?.exact || 'front';
+      const track = { stop() {}, getSettings: () => ({ deviceId }), getCapabilities: () => ({ torch: deviceId === 'back' }), async applyConstraints(value) { applied.push(value); } };
+      return { getTracks: () => [track], getVideoTracks: () => [track] };
+    }
+  } };
+  vm.runInNewContext(prefix, { document: { getElementById: element }, navigator });
+  await element('gem-open-camera').handlers.click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(element('gem-switch-camera').hidden, true);
+  assert.equal(element('gem-torch').hidden, true);
+  devices = [...devices, { kind: 'videoinput', deviceId: 'back', label: 'Rear macro' }];
+  element('gem-open-camera').handlers.click();
+  await element('gem-open-camera').handlers.click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(element('gem-switch-camera').hidden, false);
+  assert.equal(element('gem-macro').hidden, false);
+  await element('gem-switch-camera').handlers.click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(requests.at(-1).video.deviceId.exact, 'back');
+  assert.equal(element('gem-torch').hidden, false);
+  await element('gem-torch').handlers.click();
+  assert.equal(applied[0].advanced[0].torch, true);
+  assert.equal(element('gem-torch').attributes['aria-pressed'], 'true');
+  assert.equal(element('gem-flash').hidden, true);
+});

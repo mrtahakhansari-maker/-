@@ -8,8 +8,17 @@
   const error = document.getElementById('gem-camera-error');
   const photos = document.getElementById('gem-photos');
   const files = document.getElementById('gem-files');
+  const switchCamera = document.getElementById('gem-switch-camera');
+  const macroButton = document.getElementById('gem-macro');
+  const torchButton = document.getElementById('gem-torch');
+  const flashButton = document.getElementById('gem-flash');
+  const loading = document.getElementById('gem-loading');
   let stream = null;
   let cameraRequest = 0;
+  let cameras = [];
+  let currentCamera = '';
+  let imageCapture = null;
+  let flashEnabled = false;
   let analysisRequest = null;
   const photoFiles = new Map();
   const draftKey = 'prestige-gem-auth-draft-v1';
@@ -19,6 +28,15 @@
     cameraRequest += 1;
     if (stream) stream.getTracks().forEach(track => track.stop());
     stream = null;
+    cameras = [];
+    currentCamera = '';
+    imageCapture = null;
+    flashEnabled = false;
+    [switchCamera, macroButton, torchButton, flashButton].forEach(button => { button.hidden = true; });
+    torchButton.setAttribute('aria-pressed', 'false');
+    flashButton.setAttribute('aria-pressed', 'false');
+    torchButton.textContent = 'روشن کردن چراغ';
+    flashButton.textContent = 'فلش: خاموش';
     video.srcObject = null;
     cameraView.hidden = true;
     cameraButton.textContent = 'باز کردن دوربین';
@@ -49,19 +67,45 @@
     photos.append(figure);
   }
 
-  cameraButton.addEventListener('click', async () => {
-    if (stream) {
-      stopCamera();
-      error.hidden = true;
-      return;
-    }
+  async function configureCamera(nextStream, request) {
+    const track = nextStream.getVideoTracks?.()[0] || nextStream.getTracks()[0];
+    if (!track) return;
+    currentCamera = track.getSettings?.().deviceId || '';
+    try {
+      const capabilities = track.getCapabilities?.() || {};
+      torchButton.hidden = capabilities.torch !== true || typeof track.applyConstraints !== 'function';
+    } catch {}
+    try {
+      if (navigator.mediaDevices.enumerateDevices) {
+        const devices = await navigator.mediaDevices.enumerateDevices();
+        if (request !== cameraRequest || stream !== nextStream) return;
+        cameras = devices.filter(device => device.kind === 'videoinput' && device.deviceId);
+        switchCamera.hidden = new Set(cameras.map(device => device.deviceId)).size < 2;
+        macroButton.hidden = !cameras.some(device => /macro|ماکرو/i.test(device.label) && device.deviceId !== currentCamera);
+      }
+    } catch {}
+    try {
+      if (typeof ImageCapture === 'function') {
+        const capture = new ImageCapture(track);
+        const capabilities = await capture.getPhotoCapabilities();
+        if (request !== cameraRequest || stream !== nextStream) return;
+        if (capabilities.fillLightMode?.includes('flash')) {
+          imageCapture = capture;
+          flashButton.hidden = false;
+        }
+      }
+    } catch {}
+  }
+
+  async function startCamera(deviceId) {
     stopCamera();
     error.hidden = true;
     const request = cameraRequest;
     cameraButton.disabled = true;
     try {
       if (!navigator.mediaDevices?.getUserMedia) throw new Error('Camera unavailable');
-      const nextStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
+      const constraints = deviceId ? { deviceId: { exact: deviceId } } : { facingMode: { ideal: 'environment' } };
+      const nextStream = await navigator.mediaDevices.getUserMedia({ video: constraints, audio: false });
       if (request !== cameraRequest || !page.classList.contains('active')) {
         nextStream.getTracks().forEach(track => track.stop());
         return;
@@ -73,6 +117,7 @@
       if (request === cameraRequest) {
         cameraButton.textContent = 'بستن دوربین';
         cameraButton.setAttribute('aria-pressed', 'true');
+        void configureCamera(nextStream, request);
       }
     } catch {
       if (request === cameraRequest) {
@@ -83,9 +128,47 @@
     } finally {
       if (request === cameraRequest) cameraButton.disabled = false;
     }
+  }
+
+  cameraButton.addEventListener('click', () => {
+    if (stream) {
+      stopCamera();
+      error.hidden = true;
+    } else {
+      return startCamera();
+    }
+  });
+  switchCamera.addEventListener('click', () => {
+    const index = cameras.findIndex(device => device.deviceId === currentCamera);
+    const next = cameras[(index + 1) % cameras.length];
+    if (next) return startCamera(next.deviceId);
+  });
+  macroButton.addEventListener('click', () => {
+    const macro = cameras.find(device => /macro|ماکرو/i.test(device.label) && device.deviceId !== currentCamera);
+    if (macro) return startCamera(macro.deviceId);
+  });
+  torchButton.addEventListener('click', async () => {
+    const activeStream = stream;
+    const track = activeStream?.getVideoTracks?.()[0] || activeStream?.getTracks()[0];
+    if (!track) return;
+    const enabled = torchButton.getAttribute('aria-pressed') !== 'true';
+    torchButton.disabled = true;
+    try {
+      await track.applyConstraints({ advanced: [{ torch: enabled }] });
+      if (stream !== activeStream) return;
+      torchButton.setAttribute('aria-pressed', String(enabled));
+      torchButton.textContent = enabled ? 'خاموش کردن چراغ' : 'روشن کردن چراغ';
+    } catch {
+      if (stream === activeStream) { error.textContent = 'تغییر وضعیت چراغ دوربین ممکن نشد.'; error.hidden = false; }
+    } finally { torchButton.disabled = false; }
+  });
+  flashButton.addEventListener('click', () => {
+    flashEnabled = !flashEnabled;
+    flashButton.setAttribute('aria-pressed', String(flashEnabled));
+    flashButton.textContent = flashEnabled ? 'فلش: روشن' : 'فلش: خاموش';
   });
 
-  document.getElementById('gem-capture').addEventListener('click', () => {
+  document.getElementById('gem-capture').addEventListener('click', async () => {
     if (!video.videoWidth || !video.videoHeight) return;
     if ([...photoFiles.values()].filter(photo => photo.source === 'camera').length >= 6) {
       error.textContent = 'حداکثر ۶ عکس با دوربین بگیرید.';
@@ -93,6 +176,16 @@
       return;
     }
     error.hidden = true;
+    if (flashEnabled && imageCapture) {
+      const activeStream = stream;
+      try {
+        const blob = await imageCapture.takePhoto({ fillLightMode: 'flash' });
+        if (blob && stream === activeStream && page.classList.contains('active')) addPhoto(blob, 'camera');
+      } catch {
+        if (stream === activeStream) { error.textContent = 'عکس‌برداری با فلش ممکن نشد. فلش را خاموش کنید و دوباره تلاش کنید.'; error.hidden = false; }
+      }
+      return;
+    }
     const canvas = document.createElement('canvas');
     const scale = Math.min(1, 2048 / Math.max(video.videoWidth, video.videoHeight));
     canvas.width = Math.round(video.videoWidth * scale);
@@ -209,7 +302,8 @@
     const controller = new AbortController();
     analysisRequest = controller;
     submit.disabled = true;
-    result.textContent = 'در حال بررسی عکس‌ها…';
+    result.hidden = true;
+    loading.hidden = false;
     const fields = new FormData(form);
     try {
       const photos = await Promise.all(selectedPhotos.map(photo => encodePhoto(photo.blob)));
@@ -229,14 +323,15 @@
         return;
       }
       if (!response.ok) throw new Error(data.error || 'بررسی انجام نشد.');
+      result.hidden = false;
       result.textContent = data.answer;
       result.style.whiteSpace = 'pre-wrap';
       try { GemHistory.add(session.phone, data.answer); }
       catch { toast('نتیجه نمایش داده شد، اما ذخیره آن در این مرورگر ممکن نبود.', true); }
     } catch (failure) {
-      if (failure.name !== 'AbortError') result.textContent = failure.message || 'ارتباط برقرار نشد. دوباره تلاش کنید.';
+      if (failure.name !== 'AbortError') { result.hidden = false; result.textContent = failure.message || 'ارتباط برقرار نشد. دوباره تلاش کنید.'; }
     } finally {
-      if (analysisRequest === controller) { analysisRequest = null; submit.disabled = false; }
+      if (analysisRequest === controller) { analysisRequest = null; submit.disabled = false; loading.hidden = true; }
     }
   });
 
@@ -244,6 +339,7 @@
     sessionStorage.removeItem(draftKey);
     if (analysisRequest) analysisRequest.abort();
     analysisRequest = null;
+    loading.hidden = true;
     submit.disabled = false;
     stopCamera();
     [...photos.children].forEach(figure => URL.revokeObjectURL(figure.dataset.url));
