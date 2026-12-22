@@ -114,3 +114,16 @@ test('expanded camera moves photos into the frame and restores them on close', (
   assert.equal(classes.has('is-expanded'), false);
   assert.equal(photos.parentNode, originalParent);
 });
+
+test('camera photos use portrait ratio on touch devices and landscape on laptops', async () => {
+  const source = fs.readFileSync('docs/gem-check.js', 'utf8');
+  const cropFunction = source.slice(source.indexOf('  function cropPhoto('), source.indexOf('  function loadCapturedPhoto('));
+  for (const [portrait, expected] of [[true, 9 / 16], [false, 16 / 9]]) {
+    let canvas;
+    const document = { createElement() { canvas = { getContext: () => ({ drawImage() {} }), toBlob(callback) { callback({ type: 'image/jpeg' }); } }; return canvas; } };
+    const context = { document, window: { matchMedia: () => ({ matches: portrait }) } };
+    vm.runInNewContext(cropFunction + '\nthis.cropPhoto = cropPhoto;', context);
+    await context.cropPhoto({}, 1920, 1080);
+    assert.ok(Math.abs(canvas.width / canvas.height - expected) < 0.002);
+  }
+});

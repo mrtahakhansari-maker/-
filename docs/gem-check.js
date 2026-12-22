@@ -25,10 +25,16 @@
   let expanded = false;
   let photoParent = null;
   let photoNextSibling = null;
+  let frameParent = null;
+  let frameNextSibling = null;
   let analysisRequest = null;
   const photoFiles = new Map();
   const draftKey = 'prestige-gem-auth-draft-v1';
   const returnKey = 'prestige-return-after-auth';
+
+  function setControlLabel(button, text) {
+    (button.querySelector?.('.gem-control-label') || button).textContent = text;
+  }
 
   function setExpanded(value) {
     if (value === expanded) return;
@@ -37,18 +43,40 @@
     expandButton.setAttribute('aria-pressed', String(value));
     expandButton.setAttribute('aria-label', value ? 'کوچک کردن نمای دوربین' : 'بزرگ کردن نمای دوربین');
     if (value) {
+      frameParent = cameraFrame.parentNode;
+      frameNextSibling = cameraFrame.nextSibling;
       photoParent = photos.parentNode;
       photoNextSibling = photos.nextSibling;
       fullscreenPhotos.append(photos);
+      if (document.body?.append) document.body.append(cameraFrame);
+      document.body?.classList.add('gem-camera-open');
+      document.documentElement?.classList.add('gem-camera-open');
     } else if (photoParent) {
       photoParent.insertBefore(photos, photoNextSibling);
       photoParent = null;
       photoNextSibling = null;
+      if (frameParent) frameParent.insertBefore(cameraFrame, frameNextSibling);
+      frameParent = null;
+      frameNextSibling = null;
+      document.body?.classList.remove('gem-camera-open');
+      document.documentElement?.classList.remove('gem-camera-open');
+      if (document.fullscreenElement === cameraFrame) document.exitFullscreen?.().catch(() => {});
     }
   }
 
-  expandButton.addEventListener('click', () => setExpanded(!expanded));
+  expandButton.addEventListener('click', () => {
+    if (expanded) {
+      setExpanded(false);
+    } else {
+      setExpanded(true);
+      const request = cameraFrame.requestFullscreen?.();
+      request?.catch(() => {});
+    }
+  });
   document.getElementById('gem-fullscreen-close').addEventListener('click', () => stopCamera());
+  document.addEventListener?.('fullscreenchange', () => {
+    if (expanded && !document.fullscreenElement) setExpanded(false);
+  });
   document.addEventListener?.('keydown', event => {
     if (event.key === 'Escape' && expanded) setExpanded(false);
   });
@@ -65,8 +93,8 @@
     [switchCamera, macroButton, torchButton, flashButton].forEach(button => { button.hidden = true; });
     torchButton.setAttribute('aria-pressed', 'false');
     flashButton.setAttribute('aria-pressed', 'false');
-    torchButton.textContent = 'روشن کردن چراغ';
-    flashButton.textContent = 'فلش: خاموش';
+    setControlLabel(torchButton, 'روشن کردن چراغ');
+    setControlLabel(flashButton, 'فلش: خاموش');
     video.srcObject = null;
     cameraView.hidden = true;
     cameraButton.textContent = 'باز کردن دوربین';
@@ -190,10 +218,10 @@
       if (enabled) {
         flashEnabled = false;
         flashButton.setAttribute('aria-pressed', 'false');
-        flashButton.textContent = 'فلش: خاموش';
+        setControlLabel(flashButton, 'فلش: خاموش');
       }
       torchButton.setAttribute('aria-pressed', String(enabled));
-      torchButton.textContent = enabled ? 'خاموش کردن چراغ' : 'روشن کردن چراغ';
+      setControlLabel(torchButton, enabled ? 'خاموش کردن چراغ' : 'روشن کردن چراغ');
     } catch {
       if (stream === activeStream) { error.textContent = 'تغییر وضعیت چراغ دوربین ممکن نشد.'; error.hidden = false; }
     } finally { torchButton.disabled = false; flashButton.disabled = false; }
@@ -210,7 +238,7 @@
         await track.applyConstraints({ advanced: [{ torch: false }] });
         if (stream !== activeStream) return;
         torchButton.setAttribute('aria-pressed', 'false');
-        torchButton.textContent = 'روشن کردن چراغ';
+        setControlLabel(torchButton, 'روشن کردن چراغ');
       } catch {
         if (stream === activeStream) { error.textContent = 'خاموش کردن چراغ ممکن نشد؛ فلش فعال نشد.'; error.hidden = false; }
         return;
@@ -219,8 +247,31 @@
     if (stream !== activeStream || !activeStream) return;
     flashEnabled = enabled;
     flashButton.setAttribute('aria-pressed', String(flashEnabled));
-    flashButton.textContent = flashEnabled ? 'فلش: روشن' : 'فلش: خاموش';
+    setControlLabel(flashButton, flashEnabled ? 'فلش: روشن' : 'فلش: خاموش');
   });
+
+  function cropPhoto(source, width, height) {
+    const portrait = window.matchMedia('(pointer: coarse), (max-width: 1024px)').matches;
+    const ratio = portrait ? 9 / 16 : 16 / 9;
+    const cropWidth = Math.min(width, height * ratio);
+    const cropHeight = cropWidth / ratio;
+    const scale = Math.min(1, 2048 / Math.max(cropWidth, cropHeight));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(cropWidth * scale);
+    canvas.height = Math.round(cropHeight * scale);
+    canvas.getContext('2d').drawImage(source, (width - cropWidth) / 2, (height - cropHeight) / 2, cropWidth, cropHeight, 0, 0, canvas.width, canvas.height);
+    return new Promise((resolve, reject) => canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('Unable to create photo')), 'image/jpeg', 0.88));
+  }
+
+  function loadCapturedPhoto(blob) {
+    return new Promise((resolve, reject) => {
+      const image = new Image();
+      const url = URL.createObjectURL(blob);
+      image.onload = () => { URL.revokeObjectURL(url); resolve(image); };
+      image.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Unable to load photo')); };
+      image.src = url;
+    });
+  }
 
   document.getElementById('gem-capture').addEventListener('click', async () => {
     if (!video.videoWidth || !video.videoHeight) return;
@@ -230,22 +281,19 @@
       return;
     }
     error.hidden = true;
-    if (flashEnabled && imageCapture) {
-      const activeStream = stream;
-      try {
-        const blob = await imageCapture.takePhoto({ fillLightMode: 'flash' });
-        if (blob && stream === activeStream && page.classList.contains('active')) addPhoto(blob, 'camera');
-      } catch {
-        if (stream === activeStream) { error.textContent = 'عکس‌برداری با فلش ممکن نشد. فلش را خاموش کنید و دوباره تلاش کنید.'; error.hidden = false; }
-      }
-      return;
+    const activeStream = stream;
+    const usingFlash = flashEnabled && imageCapture;
+    const captureButton = document.getElementById('gem-capture');
+    captureButton.disabled = true;
+    try {
+      const image = usingFlash ? await loadCapturedPhoto(await imageCapture.takePhoto({ fillLightMode: 'flash' })) : video;
+      const blob = await cropPhoto(image, usingFlash ? image.naturalWidth : video.videoWidth, usingFlash ? image.naturalHeight : video.videoHeight);
+      if (stream === activeStream && page.classList.contains('active')) addPhoto(blob, 'camera');
+    } catch {
+      if (stream === activeStream) { error.textContent = usingFlash ? 'عکس‌برداری با فلش ممکن نشد. فلش را خاموش کنید و دوباره تلاش کنید.' : 'عکس‌برداری ممکن نشد. دوباره تلاش کنید.'; error.hidden = false; }
+    } finally {
+      captureButton.disabled = false;
     }
-    const canvas = document.createElement('canvas');
-    const scale = Math.min(1, 2048 / Math.max(video.videoWidth, video.videoHeight));
-    canvas.width = Math.round(video.videoWidth * scale);
-    canvas.height = Math.round(video.videoHeight * scale);
-    canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
-    canvas.toBlob(blob => { if (blob && page.classList.contains('active')) addPhoto(blob, 'camera'); }, 'image/jpeg', 0.88);
   });
   files.addEventListener('change', () => {
     const selected = [...files.files];
