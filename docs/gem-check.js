@@ -195,7 +195,15 @@
     setMode(false);
   }
   window.addEventListener('hashchange', () => {
-    if (location.hash.split('?')[0] !== '#gem-check') clearSession();
+    const destination = location.hash.split('?')[0];
+    const returningAfterAuth = sessionStorage.getItem('prestige-return-after-auth') === '#gem-check';
+    if (destination === '#gem-check') return;
+    if (returningAfterAuth && ['#login', '#register', '#register-profile', '#account'].includes(destination)) {
+      stopCamera();
+      return;
+    }
+    sessionStorage.removeItem('prestige-return-after-auth');
+    clearSession();
   });
   window.addEventListener('pagehide', clearSession);
 })();
