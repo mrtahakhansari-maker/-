@@ -67,3 +67,50 @@ test('camera controls follow available cameras and hardware capabilities', async
   assert.equal(element('gem-torch').attributes['aria-pressed'], 'true');
   assert.equal(element('gem-flash').hidden, true);
 });
+
+test('flash and continuous light cannot be enabled simultaneously', async () => {
+  const source = fs.readFileSync('docs/gem-check.js', 'utf8');
+  const prefix = source.slice(0, source.indexOf("  document.getElementById('gem-capture')")) + '\n})();';
+  const elements = new Map();
+  const element = id => {
+    if (!elements.has(id)) elements.set(id, { hidden: true, handlers: {}, attributes: {}, classList: { contains: () => true }, addEventListener(name, callback) { this.handlers[name] = callback; }, setAttribute(name, value) { this.attributes[name] = value; }, getAttribute(name) { return this.attributes[name]; }, play: async () => {} });
+    return elements.get(id);
+  };
+  const applied = [];
+  const track = { stop() {}, getCapabilities: () => ({ torch: true }), async applyConstraints(value) { applied.push(value.advanced[0].torch); } };
+  const navigator = { mediaDevices: { async getUserMedia() { return { getTracks: () => [track], getVideoTracks: () => [track] }; } } };
+  class ImageCapture { async getPhotoCapabilities() { return { fillLightMode: ['flash'] }; } }
+  vm.runInNewContext(prefix, { document: { getElementById: element }, navigator, ImageCapture });
+  await element('gem-open-camera').handlers.click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(element('gem-flash').hidden, false);
+  await element('gem-torch').handlers.click();
+  await element('gem-flash').handlers.click();
+  assert.deepEqual(applied, [true, false]);
+  assert.equal(element('gem-torch').attributes['aria-pressed'], 'false');
+  assert.equal(element('gem-flash').attributes['aria-pressed'], 'true');
+  await element('gem-torch').handlers.click();
+  assert.equal(element('gem-torch').attributes['aria-pressed'], 'true');
+  assert.equal(element('gem-flash').attributes['aria-pressed'], 'false');
+});
+
+test('expanded camera moves photos into the frame and restores them on close', () => {
+  const source = fs.readFileSync('docs/gem-check.js', 'utf8');
+  const prefix = source.slice(0, source.indexOf("  document.getElementById('gem-capture')")) + '\n})();';
+  const elements = new Map();
+  const classes = new Set();
+  const element = id => {
+    if (!elements.has(id)) elements.set(id, { hidden: true, handlers: {}, attributes: {}, classList: { contains: () => true, toggle(name, enabled) { if (enabled) classes.add(name); else classes.delete(name); } }, addEventListener(name, callback) { this.handlers[name] = callback; }, setAttribute(name, value) { this.attributes[name] = value; }, append(child) { child.parentNode = this; }, insertBefore(child) { child.parentNode = this; }, play: async () => {} });
+    return elements.get(id);
+  };
+  const originalParent = element('original-parent');
+  const photos = element('gem-photos');
+  originalParent.append(photos);
+  vm.runInNewContext(prefix, { document: { getElementById: element }, navigator: {} });
+  element('gem-expand-camera').handlers.click();
+  assert.equal(classes.has('is-expanded'), true);
+  assert.equal(photos.parentNode, element('gem-fullscreen-photos'));
+  element('gem-fullscreen-close').handlers.click();
+  assert.equal(classes.has('is-expanded'), false);
+  assert.equal(photos.parentNode, originalParent);
+});

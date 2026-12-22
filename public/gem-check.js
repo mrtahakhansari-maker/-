@@ -12,6 +12,9 @@
   const macroButton = document.getElementById('gem-macro');
   const torchButton = document.getElementById('gem-torch');
   const flashButton = document.getElementById('gem-flash');
+  const cameraFrame = document.getElementById('gem-camera-frame');
+  const expandButton = document.getElementById('gem-expand-camera');
+  const fullscreenPhotos = document.getElementById('gem-fullscreen-photos');
   const loading = document.getElementById('gem-loading');
   let stream = null;
   let cameraRequest = 0;
@@ -19,12 +22,39 @@
   let currentCamera = '';
   let imageCapture = null;
   let flashEnabled = false;
+  let expanded = false;
+  let photoParent = null;
+  let photoNextSibling = null;
   let analysisRequest = null;
   const photoFiles = new Map();
   const draftKey = 'prestige-gem-auth-draft-v1';
   const returnKey = 'prestige-return-after-auth';
 
-  function stopCamera() {
+  function setExpanded(value) {
+    if (value === expanded) return;
+    expanded = value;
+    cameraFrame.classList.toggle('is-expanded', value);
+    expandButton.setAttribute('aria-pressed', String(value));
+    expandButton.setAttribute('aria-label', value ? 'کوچک کردن نمای دوربین' : 'بزرگ کردن نمای دوربین');
+    if (value) {
+      photoParent = photos.parentNode;
+      photoNextSibling = photos.nextSibling;
+      fullscreenPhotos.append(photos);
+    } else if (photoParent) {
+      photoParent.insertBefore(photos, photoNextSibling);
+      photoParent = null;
+      photoNextSibling = null;
+    }
+  }
+
+  expandButton.addEventListener('click', () => setExpanded(!expanded));
+  document.getElementById('gem-fullscreen-close').addEventListener('click', () => stopCamera());
+  document.addEventListener?.('keydown', event => {
+    if (event.key === 'Escape' && expanded) setExpanded(false);
+  });
+
+  function stopCamera(preserveExpanded = false) {
+    if (!preserveExpanded) setExpanded(false);
     cameraRequest += 1;
     if (stream) stream.getTracks().forEach(track => track.stop());
     stream = null;
@@ -98,7 +128,7 @@
   }
 
   async function startCamera(deviceId) {
-    stopCamera();
+    stopCamera(true);
     error.hidden = true;
     const request = cameraRequest;
     cameraButton.disabled = true;
@@ -153,17 +183,41 @@
     if (!track) return;
     const enabled = torchButton.getAttribute('aria-pressed') !== 'true';
     torchButton.disabled = true;
+    flashButton.disabled = true;
     try {
       await track.applyConstraints({ advanced: [{ torch: enabled }] });
       if (stream !== activeStream) return;
+      if (enabled) {
+        flashEnabled = false;
+        flashButton.setAttribute('aria-pressed', 'false');
+        flashButton.textContent = 'فلش: خاموش';
+      }
       torchButton.setAttribute('aria-pressed', String(enabled));
       torchButton.textContent = enabled ? 'خاموش کردن چراغ' : 'روشن کردن چراغ';
     } catch {
       if (stream === activeStream) { error.textContent = 'تغییر وضعیت چراغ دوربین ممکن نشد.'; error.hidden = false; }
-    } finally { torchButton.disabled = false; }
+    } finally { torchButton.disabled = false; flashButton.disabled = false; }
   });
-  flashButton.addEventListener('click', () => {
-    flashEnabled = !flashEnabled;
+  flashButton.addEventListener('click', async () => {
+    const activeStream = stream;
+    const enabled = !flashEnabled;
+    if (enabled && torchButton.getAttribute('aria-pressed') === 'true') {
+      const track = activeStream?.getVideoTracks?.()[0] || activeStream?.getTracks()[0];
+      if (!track) return;
+      torchButton.disabled = true;
+      flashButton.disabled = true;
+      try {
+        await track.applyConstraints({ advanced: [{ torch: false }] });
+        if (stream !== activeStream) return;
+        torchButton.setAttribute('aria-pressed', 'false');
+        torchButton.textContent = 'روشن کردن چراغ';
+      } catch {
+        if (stream === activeStream) { error.textContent = 'خاموش کردن چراغ ممکن نشد؛ فلش فعال نشد.'; error.hidden = false; }
+        return;
+      } finally { torchButton.disabled = false; flashButton.disabled = false; }
+    }
+    if (stream !== activeStream || !activeStream) return;
+    flashEnabled = enabled;
     flashButton.setAttribute('aria-pressed', String(flashEnabled));
     flashButton.textContent = flashEnabled ? 'فلش: روشن' : 'فلش: خاموش';
   });
