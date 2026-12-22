@@ -174,6 +174,8 @@
       if (!response.ok) throw new Error(data.error || 'بررسی انجام نشد.');
       result.textContent = data.answer;
       result.style.whiteSpace = 'pre-wrap';
+      try { GemHistory.add(session.phone, data.answer); }
+      catch { toast('نتیجه نمایش داده شد، اما ذخیره آن در این مرورگر ممکن نبود.', true); }
     } catch (failure) {
       if (failure.name !== 'AbortError') result.textContent = failure.message || 'ارتباط برقرار نشد. دوباره تلاش کنید.';
     } finally {
