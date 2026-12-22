@@ -100,19 +100,29 @@ test('expanded camera moves photos into the frame and restores them on close', (
   const elements = new Map();
   const classes = new Set();
   const element = id => {
-    if (!elements.has(id)) elements.set(id, { hidden: true, handlers: {}, attributes: {}, classList: { contains: () => true, toggle(name, enabled) { if (enabled) classes.add(name); else classes.delete(name); } }, addEventListener(name, callback) { this.handlers[name] = callback; }, setAttribute(name, value) { this.attributes[name] = value; }, append(child) { child.parentNode = this; }, insertBefore(child) { child.parentNode = this; }, play: async () => {} });
+    if (!elements.has(id)) elements.set(id, { hidden: true, style: {}, handlers: {}, attributes: {}, classList: { contains: () => true, add(name) { classes.add(name); }, remove(name) { classes.delete(name); }, toggle(name, enabled) { if (enabled) classes.add(name); else classes.delete(name); } }, addEventListener(name, callback) { this.handlers[name] = callback; }, setAttribute(name, value) { this.attributes[name] = value; }, append(child) { child.parentNode = this; }, insertBefore(child) { child.parentNode = this; }, play: async () => {} });
     return elements.get(id);
   };
   const originalParent = element('original-parent');
   const photos = element('gem-photos');
   originalParent.append(photos);
-  vm.runInNewContext(prefix, { document: { getElementById: element }, navigator: {} });
+  const body = element('body');
+  const frame = element('gem-camera-frame');
+  originalParent.append(frame);
+  let restoredY;
+  const window = { scrollY: 250, scrollTo(x, y) { restoredY = y; } };
+  vm.runInNewContext(prefix, { document: { getElementById: element, body, documentElement: element('html') }, navigator: {}, window });
   element('gem-expand-camera').handlers.click();
   assert.equal(classes.has('is-expanded'), true);
   assert.equal(photos.parentNode, element('gem-fullscreen-photos'));
+  assert.equal(body.style.position, 'fixed');
+  assert.equal(frame.parentNode, body);
   element('gem-fullscreen-close').handlers.click();
   assert.equal(classes.has('is-expanded'), false);
   assert.equal(photos.parentNode, originalParent);
+  assert.equal(frame.parentNode, originalParent);
+  assert.equal(body.style.position, undefined);
+  assert.equal(restoredY, 250);
 });
 
 test('camera photos use portrait ratio on touch devices and landscape on laptops', async () => {

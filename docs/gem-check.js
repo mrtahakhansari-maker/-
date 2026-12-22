@@ -27,6 +27,7 @@
   let photoNextSibling = null;
   let frameParent = null;
   let frameNextSibling = null;
+  let bodyLayout = null;
   let analysisRequest = null;
   const photoFiles = new Map();
   const draftKey = 'prestige-gem-auth-draft-v1';
@@ -51,6 +52,13 @@
       if (document.body?.append) document.body.append(cameraFrame);
       document.body?.classList.add('gem-camera-open');
       document.documentElement?.classList.add('gem-camera-open');
+      if (document.body?.style && typeof window !== 'undefined') {
+        const style = document.body.style;
+        bodyLayout = { position: style.position, top: style.top, width: style.width, scrollY: window.scrollY };
+        style.position = 'fixed';
+        style.top = `-${bodyLayout.scrollY}px`;
+        style.width = '100%';
+      }
     } else if (photoParent) {
       photoParent.insertBefore(photos, photoNextSibling);
       photoParent = null;
@@ -60,6 +68,12 @@
       frameNextSibling = null;
       document.body?.classList.remove('gem-camera-open');
       document.documentElement?.classList.remove('gem-camera-open');
+      if (bodyLayout && document.body?.style) {
+        const layout = bodyLayout;
+        bodyLayout = null;
+        Object.assign(document.body.style, { position: layout.position, top: layout.top, width: layout.width });
+        window.scrollTo(0, layout.scrollY);
+      }
       if (document.fullscreenElement === cameraFrame) document.exitFullscreen?.().catch(() => {});
     }
   }
