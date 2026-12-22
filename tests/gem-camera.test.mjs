@@ -162,3 +162,40 @@ test('high resolution still capture retries with compatible settings', async () 
   assert.equal(requests[1].fillLightMode, 'flash');
   assert.equal(requests[1].imageWidth, undefined);
 });
+
+test('touch focus maps a cropped preview to the camera and preserves light settings', async () => {
+  const source = fs.readFileSync('docs/gem-check.js', 'utf8');
+  const prefix = source.slice(0, source.indexOf("  document.getElementById('gem-capture')")) + '\n})();';
+  const elements = new Map();
+  const element = id => {
+    if (!elements.has(id)) elements.set(id, { hidden: true, style: {}, handlers: {}, attributes: {}, classList: { contains: () => true }, addEventListener(name, callback) { this.handlers[name] = callback; }, setAttribute(name, value) { this.attributes[name] = value; }, play: async () => {}, getBoundingClientRect: () => ({ left: 0, top: 0, width: 100, height: 100 }) });
+    return elements.get(id);
+  };
+  const video = element('gem-video');
+  video.videoWidth = 200;
+  video.videoHeight = 100;
+  let applied;
+  const track = {
+    stop() {},
+    getCapabilities: () => ({ focusMode: ['single-shot'] }),
+    getSettings: () => ({ pointsOfInterest: applied?.advanced.at(-1).pointsOfInterest || [] }),
+    getConstraints: () => ({ advanced: [{ torch: true }] }),
+    async applyConstraints(value) { applied = value; }
+  };
+  let supportsPointFocus = true;
+  const navigator = { mediaDevices: {
+    getSupportedConstraints: () => ({ pointsOfInterest: supportsPointFocus }),
+    async getUserMedia() { return { getTracks: () => [track], getVideoTracks: () => [track] }; }
+  } };
+  vm.runInNewContext(prefix, { document: { getElementById: element }, navigator, getComputedStyle: () => ({ objectFit: 'cover' }), setTimeout: () => 1, clearTimeout() {} });
+  await element('gem-open-camera').handlers.click();
+  await video.handlers.click({ clientX: 0, clientY: 50 });
+  assert.equal(applied.advanced[0].torch, true);
+  assert.equal(applied.advanced[1].pointsOfInterest[0].x, 0.25);
+  assert.equal(applied.advanced[1].pointsOfInterest[0].y, 0.5);
+  assert.equal(element('gem-focus-indicator').hidden, false);
+  supportsPointFocus = false;
+  await video.handlers.click({ clientX: 50, clientY: 50 });
+  assert.equal(element('gem-focus-indicator').hidden, true);
+  assert.equal(element('gem-focus-message').hidden, false);
+});

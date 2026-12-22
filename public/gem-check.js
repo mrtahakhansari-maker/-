@@ -14,6 +14,8 @@
   const torchButton = document.getElementById('gem-torch');
   const flashButton = document.getElementById('gem-flash');
   const cameraFrame = document.getElementById('gem-camera-frame');
+  const focusIndicator = document.getElementById('gem-focus-indicator');
+  const focusMessage = document.getElementById('gem-focus-message');
   const expandButton = document.getElementById('gem-expand-camera');
   const fullscreenPhotos = document.getElementById('gem-fullscreen-photos');
   const loading = document.getElementById('gem-loading');
@@ -23,6 +25,7 @@
   let currentCamera = '';
   let imageCapture = null;
   let photoSettings = {};
+  let focusTimer = null;
   let flashEnabled = false;
   let expanded = false;
   let photoParent = null;
@@ -106,6 +109,9 @@
     currentCamera = '';
     imageCapture = null;
     photoSettings = {};
+    if (focusTimer) clearTimeout(focusTimer);
+    focusIndicator.hidden = true;
+    focusMessage.hidden = true;
     macroHint.hidden = true;
     macroButton.setAttribute('aria-pressed', 'false');
     flashEnabled = false;
@@ -221,6 +227,58 @@
     const index = cameras.findIndex(device => device.deviceId === currentCamera);
     const next = cameras[(index + 1) % cameras.length];
     if (next) return startCamera(next.deviceId);
+  });
+
+  video.addEventListener('click', async event => {
+    const activeStream = stream;
+    const track = activeStream?.getVideoTracks?.()[0];
+    if (!track || !video.videoWidth || !video.videoHeight) return;
+    clearTimeout(focusTimer);
+    focusIndicator.hidden = true;
+    focusMessage.hidden = true;
+    const settings = track.getSettings?.() || {};
+    const capabilities = track.getCapabilities?.() || {};
+    const modes = capabilities.focusMode || [];
+    const mode = modes.includes('single-shot') ? 'single-shot' : modes.includes('continuous') ? 'continuous' : null;
+    const supported = navigator.mediaDevices.getSupportedConstraints?.().pointsOfInterest;
+    const showMessage = text => {
+      focusMessage.textContent = text;
+      focusMessage.hidden = false;
+      focusTimer = setTimeout(() => { focusMessage.hidden = true; }, 2500);
+    };
+    if (!supported || !Array.isArray(settings.pointsOfInterest) || !mode || typeof track.applyConstraints !== 'function') {
+      showMessage('فوکوس با لمس در این گوشی یا مرورگر در دسترس نیست. برای وضوح، فاصلهٔ دوربین را تغییر دهید.');
+      return;
+    }
+    const rect = video.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const cover = getComputedStyle(video).objectFit !== 'contain';
+    const scale = (cover ? Math.max : Math.min)(rect.width / video.videoWidth, rect.height / video.videoHeight);
+    const width = video.videoWidth * scale;
+    const height = video.videoHeight * scale;
+    const offsetX = (rect.width - width) / 2;
+    const offsetY = (rect.height - height) / 2;
+    const x = (event.clientX - rect.left - offsetX) / width;
+    const y = (event.clientY - rect.top - offsetY) / height;
+    if (x < 0 || x > 1 || y < 0 || y > 1) return;
+    const previous = track.getConstraints?.() || {};
+    const advanced = (previous.advanced || []).map(({ focusMode, pointsOfInterest, ...other }) => other);
+    try {
+      await track.applyConstraints({ ...previous, advanced: [...advanced, { focusMode: mode, pointsOfInterest: [{ x, y }] }] });
+      if (stream !== activeStream) return;
+      const actual = track.getSettings?.().pointsOfInterest?.[0];
+      if (!actual || Math.abs(actual.x - x) > 0.02 || Math.abs(actual.y - y) > 0.02) {
+        showMessage('فوکوس با لمس در این گوشی یا مرورگر در دسترس نیست. برای وضوح، فاصلهٔ دوربین را تغییر دهید.');
+        return;
+      }
+      const frame = cameraFrame.getBoundingClientRect();
+      focusIndicator.style.left = `${event.clientX - frame.left}px`;
+      focusIndicator.style.top = `${event.clientY - frame.top}px`;
+      focusIndicator.hidden = false;
+      focusTimer = setTimeout(() => { focusIndicator.hidden = true; }, 1500);
+    } catch {
+      if (stream === activeStream) showMessage('فوکوس با لمس ممکن نشد. برای وضوح، فاصلهٔ دوربین را تغییر دهید.');
+    }
   });
   macroButton.addEventListener('click', async () => {
     if (!macroHint.hidden) {
