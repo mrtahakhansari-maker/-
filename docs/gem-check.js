@@ -12,6 +12,8 @@
   let cameraRequest = 0;
   let analysisRequest = null;
   const photoFiles = new Map();
+  const draftKey = 'prestige-gem-auth-draft-v1';
+  const returnKey = 'prestige-return-after-auth';
 
   function stopCamera() {
     cameraRequest += 1;
@@ -145,12 +147,49 @@
       image.src = url;
     });
   }
+  async function goToLogin(form) {
+    sessionStorage.setItem(returnKey, '#gem-check');
+    try {
+      const entries = [...photoFiles.values()];
+      const images = await Promise.all(entries.map(photo => encodePhoto(photo.blob)));
+      if (!page.classList.contains('active') || sessionStorage.getItem(returnKey) !== '#gem-check') return;
+      const fields = Object.fromEntries(new FormData(form));
+      sessionStorage.setItem(draftKey, JSON.stringify({ images, sources: entries.map(photo => photo.source), fields, professional: !professionalFields.hidden }));
+    } catch {
+      try { sessionStorage.removeItem(draftKey); } catch {}
+      toast('عکس‌ها در این صفحه می‌مانند، اما ممکن است با بارگذاری دوباره پاک شوند.', true);
+    }
+    if (page.classList.contains('active') && sessionStorage.getItem(returnKey) === '#gem-check') location.hash = '#login';
+  }
+  function restoreAuthDraft() {
+    if (sessionStorage.getItem(returnKey) !== '#gem-check') return;
+    try {
+      const draft = JSON.parse(sessionStorage.getItem(draftKey) || 'null');
+      if (!draft || !Array.isArray(draft.images) || !Array.isArray(draft.sources)) return;
+      const form = document.getElementById('gem-form');
+      draft.images.forEach((image, index) => {
+        const source = draft.sources[index];
+        if (!['camera', 'file'].includes(source) || typeof image !== 'string' || !image.startsWith('data:image/jpeg;base64,')) return;
+        const bytes = Uint8Array.from(atob(image.split(',')[1]), character => character.charCodeAt(0));
+        addPhoto(new Blob([bytes], { type: 'image/jpeg' }), source);
+      });
+      for (const [name, value] of Object.entries(draft.fields || {})) {
+        const field = form.elements.namedItem(name);
+        if (field && typeof value === 'string') field.value = value;
+      }
+      setMode(draft.professional === true);
+    } catch {
+      sessionStorage.removeItem(draftKey);
+    }
+  }
+  restoreAuthDraft();
   document.getElementById('gem-form').addEventListener('submit', async event => {
     event.preventDefault();
+    const form = event.currentTarget;
     const session = SmsSession.read();
     if (!session?.token) {
-      sessionStorage.setItem('prestige-return-after-auth', '#gem-check');
-      location.hash = '#login';
+      submit.disabled = true;
+      try { await goToLogin(form); } finally { submit.disabled = false; }
       return;
     }
     if (analysisRequest) return;
@@ -171,7 +210,7 @@
     analysisRequest = controller;
     submit.disabled = true;
     result.textContent = 'در حال بررسی عکس‌ها…';
-    const fields = new FormData(event.currentTarget);
+    const fields = new FormData(form);
     try {
       const photos = await Promise.all(selectedPhotos.map(photo => encodePhoto(photo.blob)));
       const response = await fetch(endpoint, {
@@ -186,8 +225,7 @@
       const data = await response.json();
       if (response.status === 401) {
         SmsSession.clear();
-        sessionStorage.setItem('prestige-return-after-auth', '#gem-check');
-        location.hash = '#login';
+        await goToLogin(form);
         return;
       }
       if (!response.ok) throw new Error(data.error || 'بررسی انجام نشد.');
@@ -203,6 +241,7 @@
   });
 
   function clearSession() {
+    sessionStorage.removeItem(draftKey);
     if (analysisRequest) analysisRequest.abort();
     analysisRequest = null;
     submit.disabled = false;
@@ -218,7 +257,10 @@
   window.addEventListener('hashchange', () => {
     const destination = location.hash.split('?')[0];
     const returningAfterAuth = sessionStorage.getItem('prestige-return-after-auth') === '#gem-check';
-    if (destination === '#gem-check') return;
+    if (destination === '#gem-check') {
+      sessionStorage.removeItem(draftKey);
+      return;
+    }
     if (returningAfterAuth && ['#login', '#register', '#register-profile', '#account'].includes(destination)) {
       stopCamera();
       return;
@@ -226,5 +268,8 @@
     sessionStorage.removeItem('prestige-return-after-auth');
     clearSession();
   });
-  window.addEventListener('pagehide', clearSession);
+  window.addEventListener('pagehide', () => {
+    if (sessionStorage.getItem(returnKey) === '#gem-check') stopCamera();
+    else clearSession();
+  });
 })();
