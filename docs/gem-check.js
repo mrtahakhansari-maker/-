@@ -16,6 +16,8 @@
   const cameraFrame = document.getElementById('gem-camera-frame');
   const focusIndicator = document.getElementById('gem-focus-indicator');
   const focusMessage = document.getElementById('gem-focus-message');
+  const exposureControl = document.getElementById('gem-exposure-control');
+  const exposureSlider = document.getElementById('gem-exposure');
   const expandButton = document.getElementById('gem-expand-camera');
   const fullscreenPhotos = document.getElementById('gem-fullscreen-photos');
   const loading = document.getElementById('gem-loading');
@@ -26,6 +28,7 @@
   let imageCapture = null;
   let photoSettings = {};
   let focusTimer = null;
+  let exposureQueue = Promise.resolve();
   let flashEnabled = false;
   let expanded = false;
   let photoParent = null;
@@ -112,6 +115,7 @@
     if (focusTimer) clearTimeout(focusTimer);
     focusIndicator.hidden = true;
     focusMessage.hidden = true;
+    exposureControl.hidden = true;
     macroHint.hidden = true;
     macroButton.setAttribute('aria-pressed', 'false');
     flashEnabled = false;
@@ -241,10 +245,6 @@
     const modes = capabilities.focusMode || [];
     const mode = modes.includes('continuous') ? 'continuous' : modes.includes('single-shot') ? 'single-shot' : null;
     const supported = navigator.mediaDevices.getSupportedConstraints?.().pointsOfInterest === true || Array.isArray(settings.pointsOfInterest);
-    if (typeof track.applyConstraints !== 'function') return;
-    const previous = track.getConstraints?.() || {};
-    const advanced = (previous.advanced || []).map(({ focusMode, pointsOfInterest, ...other }) => other);
-    if (!supported) return;
     const rect = video.getBoundingClientRect();
     if (!rect.width || !rect.height) return;
     const cover = getComputedStyle(video).objectFit !== 'contain';
@@ -256,19 +256,72 @@
     const x = (event.clientX - rect.left - offsetX) / width;
     const y = (event.clientY - rect.top - offsetY) / height;
     if (x < 0 || x > 1 || y < 0 || y > 1) return;
+    const frame = cameraFrame.getBoundingClientRect();
+    const left = Math.max(28, Math.min(frame.width - 28, event.clientX - frame.left));
+    const top = Math.max(28, Math.min(frame.height - 28, event.clientY - frame.top));
+    focusIndicator.style.left = `${left}px`;
+    focusIndicator.style.top = `${top}px`;
+    focusIndicator.hidden = false;
+    focusIndicator.classList.remove('is-confirmed');
+    const exposure = capabilities.exposureCompensation;
+    const adjustable = exposure && Number.isFinite(exposure.min) && Number.isFinite(exposure.max) && exposure.max > exposure.min && typeof track.applyConstraints === 'function';
+    exposureControl.hidden = !adjustable;
+    if (adjustable) {
+      exposureSlider.min = String(exposure.min);
+      exposureSlider.max = String(exposure.max);
+      exposureSlider.step = Number.isFinite(exposure.step) && exposure.step > 0 ? String(exposure.step) : 'any';
+      exposureSlider.value = String(settings.exposureCompensation ?? Math.max(exposure.min, Math.min(exposure.max, 0)));
+      exposureControl.style.left = `${Math.max(50, Math.min(frame.width - 50, left))}px`;
+      exposureControl.style.top = `${Math.max(90, Math.min(frame.height - 90, top))}px`;
+    }
+    if (!adjustable) focusTimer = setTimeout(() => { focusIndicator.hidden = true; }, 2000);
+    const showUnavailable = () => {
+      focusMessage.textContent = 'این دوربین فوکوس روی نقطهٔ انتخابی را تأیید نمی‌کند.';
+      focusMessage.hidden = false;
+      setTimeout(() => { if (stream === activeStream) focusMessage.hidden = true; }, 2500);
+    };
+    if (!supported || typeof track.applyConstraints !== 'function') {
+      showUnavailable();
+      return;
+    }
+    const previous = track.getConstraints?.() || {};
+    const advanced = (previous.advanced || []).map(({ focusMode, pointsOfInterest, ...other }) => other);
     try {
       const focus = { pointsOfInterest: [{ x, y }] };
       if (mode) focus.focusMode = mode;
       await track.applyConstraints({ ...previous, advanced: [...advanced, focus] });
       if (stream !== activeStream) return;
       const actual = track.getSettings?.().pointsOfInterest?.[0];
-      if (!actual || Math.abs(actual.x - x) > 0.02 || Math.abs(actual.y - y) > 0.02) return;
-      const frame = cameraFrame.getBoundingClientRect();
-      focusIndicator.style.left = `${event.clientX - frame.left}px`;
-      focusIndicator.style.top = `${event.clientY - frame.top}px`;
-      focusIndicator.hidden = false;
-      focusTimer = setTimeout(() => { focusIndicator.hidden = true; }, 1500);
-    } catch {}
+      if (!actual || Math.abs(actual.x - x) > 0.02 || Math.abs(actual.y - y) > 0.02) {
+        showUnavailable();
+        return;
+      }
+      focusIndicator.classList.add('is-confirmed');
+    } catch {
+      if (stream === activeStream) showUnavailable();
+    }
+  });
+
+  exposureSlider.addEventListener('input', () => {
+    const activeStream = stream;
+    const track = activeStream?.getVideoTracks?.()[0];
+    const value = Number(exposureSlider.value);
+    if (!track || !Number.isFinite(value)) return;
+    exposureQueue = exposureQueue.catch(() => {}).then(async () => {
+      if (stream !== activeStream) return;
+      const previous = track.getConstraints?.() || {};
+      const advanced = (previous.advanced || []).map(({ exposureCompensation, ...other }) => other);
+      await track.applyConstraints({ ...previous, advanced: [...advanced, { exposureCompensation: value }] });
+      if (stream !== activeStream) return;
+      const actual = track.getSettings?.().exposureCompensation;
+      if (!Number.isFinite(actual) || Math.abs(actual - value) > 0.02) throw new Error('Exposure change was not confirmed');
+    }).catch(() => {
+      if (stream === activeStream) {
+        exposureControl.hidden = true;
+        focusMessage.textContent = 'تنظیم نور در این دوربین ممکن نشد.';
+        focusMessage.hidden = false;
+      }
+    });
   });
   macroButton.addEventListener('click', async () => {
     if (!macroHint.hidden) {
@@ -291,7 +344,9 @@
     torchButton.disabled = true;
     flashButton.disabled = true;
     try {
-      await track.applyConstraints({ advanced: [{ torch: enabled }] });
+      const previous = track.getConstraints?.() || {};
+      const advanced = (previous.advanced || []).map(({ torch, ...other }) => other);
+      await track.applyConstraints({ ...previous, advanced: [...advanced, { torch: enabled }] });
       if (stream !== activeStream) return;
       if (enabled) {
         flashEnabled = false;
@@ -313,7 +368,9 @@
       torchButton.disabled = true;
       flashButton.disabled = true;
       try {
-        await track.applyConstraints({ advanced: [{ torch: false }] });
+        const previous = track.getConstraints?.() || {};
+        const advanced = (previous.advanced || []).map(({ torch, ...other }) => other);
+        await track.applyConstraints({ ...previous, advanced: [...advanced, { torch: false }] });
         if (stream !== activeStream) return;
         torchButton.setAttribute('aria-pressed', 'false');
         setControlLabel(torchButton, 'روشن کردن چراغ');

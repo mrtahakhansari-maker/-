@@ -168,7 +168,7 @@ test('touch focus maps a cropped preview to the camera and preserves light setti
   const prefix = source.slice(0, source.indexOf("  document.getElementById('gem-capture')")) + '\n})();';
   const elements = new Map();
   const element = id => {
-    if (!elements.has(id)) elements.set(id, { hidden: true, style: {}, handlers: {}, attributes: {}, classList: { contains: () => true }, addEventListener(name, callback) { this.handlers[name] = callback; }, setAttribute(name, value) { this.attributes[name] = value; }, play: async () => {}, getBoundingClientRect: () => ({ left: 0, top: 0, width: 100, height: 100 }) });
+    if (!elements.has(id)) elements.set(id, { hidden: true, style: {}, handlers: {}, attributes: {}, classList: { contains: () => true, add() {}, remove() {} }, addEventListener(name, callback) { this.handlers[name] = callback; }, setAttribute(name, value) { this.attributes[name] = value; }, play: async () => {}, getBoundingClientRect: () => ({ left: 0, top: 0, width: 100, height: 100 }) });
     return elements.get(id);
   };
   const video = element('gem-video');
@@ -177,11 +177,12 @@ test('touch focus maps a cropped preview to the camera and preserves light setti
   let applied;
   let supportsPointFocus = true;
   let reportsPointSettings = true;
+  let supportsExposure = true;
   const track = {
     stop() {},
-    getCapabilities: () => ({ focusMode: ['single-shot'] }),
-    getSettings: () => reportsPointSettings ? { pointsOfInterest: applied?.advanced.at(-1).pointsOfInterest || [] } : ({}),
-    getConstraints: () => ({ advanced: [{ torch: true }] }),
+    getCapabilities: () => ({ focusMode: ['single-shot'], ...(supportsExposure ? { exposureCompensation: { min: -2, max: 2, step: 0.5 } } : {}) }),
+    getSettings: () => ({ ...(reportsPointSettings ? { pointsOfInterest: applied?.advanced.find(item => item.pointsOfInterest)?.pointsOfInterest || [] } : {}), exposureCompensation: applied?.advanced.find(item => item.exposureCompensation !== undefined)?.exposureCompensation }),
+    getConstraints: () => applied || { advanced: [{ torch: true }] },
     async applyConstraints(value) { applied = value; }
   };
   const navigator = { mediaDevices: {
@@ -195,14 +196,22 @@ test('touch focus maps a cropped preview to the camera and preserves light setti
   assert.equal(applied.advanced[1].pointsOfInterest[0].x, 0.25);
   assert.equal(applied.advanced[1].pointsOfInterest[0].y, 0.5);
   assert.equal(element('gem-focus-indicator').hidden, false);
+  assert.equal(element('gem-exposure-control').hidden, false);
+  element('gem-exposure').value = '1.5';
+  element('gem-exposure').handlers.input();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(applied.advanced.at(-1).exposureCompensation, 1.5);
+  assert.equal(applied.advanced[1].pointsOfInterest[0].x, 0.25);
   reportsPointSettings = false;
   await video.handlers.click({ clientX: 50, clientY: 50 });
-  assert.equal(applied.advanced[1].pointsOfInterest[0].x, 0.5);
-  assert.equal(element('gem-focus-message').hidden, true);
+  assert.equal(applied.advanced.at(-1).pointsOfInterest[0].x, 0.5);
+  assert.equal(element('gem-focus-message').hidden, false);
   supportsPointFocus = false;
+  supportsExposure = false;
   const previousConstraints = applied;
   await video.handlers.click({ clientX: 50, clientY: 50 });
   assert.equal(applied, previousConstraints);
-  assert.equal(element('gem-focus-indicator').hidden, true);
-  assert.equal(element('gem-focus-message').hidden, true);
+  assert.equal(element('gem-focus-indicator').hidden, false);
+  assert.equal(element('gem-focus-message').hidden, false);
+  assert.equal(element('gem-exposure-control').hidden, true);
 });
