@@ -244,7 +244,9 @@
     const settings = track.getSettings?.() || {};
     const capabilities = track.getCapabilities?.() || {};
     const modes = capabilities.focusMode || [];
-    const mode = modes.includes('continuous') ? 'continuous' : modes.includes('single-shot') ? 'single-shot' : null;
+    const mode = modes.includes('single-shot') ? 'single-shot' : modes.includes('continuous') ? 'continuous' : null;
+    const exposureModes = capabilities.exposureMode || [];
+    const exposureMode = exposureModes.includes('continuous') ? 'continuous' : exposureModes.includes('single-shot') ? 'single-shot' : null;
     const supported = navigator.mediaDevices.getSupportedConstraints?.().pointsOfInterest === true || Array.isArray(settings.pointsOfInterest);
     const rect = video.getBoundingClientRect();
     if (!rect.width || !rect.height) return;
@@ -282,17 +284,27 @@
       focusMessage.hidden = false;
       setTimeout(() => { if (stream === activeStream) focusMessage.hidden = true; }, 2500);
     };
-    if (!supported || typeof track.applyConstraints !== 'function') {
+    if (typeof track.applyConstraints !== 'function') {
       showUnavailable();
       return;
     }
     const previous = track.getConstraints?.() || {};
-    const advanced = (previous.advanced || []).map(({ focusMode, pointsOfInterest, ...other }) => other);
+    const advanced = (previous.advanced || []).map(({ focusMode, exposureMode, pointsOfInterest, ...other }) => other);
     try {
-      const focus = { pointsOfInterest: [{ x, y }] };
+      const focus = {};
+      if (supported) focus.pointsOfInterest = [{ x, y }];
       if (mode) focus.focusMode = mode;
+      if (exposureMode) focus.exposureMode = exposureMode;
+      if (!Object.keys(focus).length) {
+        showUnavailable();
+        return;
+      }
       await track.applyConstraints({ ...previous, advanced: [...advanced, focus] });
       if (stream !== activeStream) return;
+      if (!supported) {
+        showUnavailable();
+        return;
+      }
       const actual = track.getSettings?.().pointsOfInterest?.[0];
       if (!actual || Math.abs(actual.x - x) > 0.02 || Math.abs(actual.y - y) > 0.02) {
         showUnavailable();

@@ -181,7 +181,7 @@ test('touch focus maps a cropped preview to the camera and preserves light setti
   let supportsExposure = true;
   const track = {
     stop() {},
-    getCapabilities: () => ({ focusMode: ['single-shot'], ...(supportsExposure ? { exposureCompensation: { min: -2, max: 2, step: 0.5 } } : {}) }),
+    getCapabilities: () => ({ focusMode: ['single-shot'], exposureMode: ['continuous'], ...(supportsExposure ? { exposureCompensation: { min: -2, max: 2, step: 0.5 } } : {}) }),
     getSettings: () => ({ ...(reportsPointSettings ? { pointsOfInterest: applied?.advanced.find(item => item.pointsOfInterest)?.pointsOfInterest || [] } : {}), exposureCompensation: applied?.advanced.find(item => item.exposureCompensation !== undefined)?.exposureCompensation }),
     getConstraints: () => applied || { advanced: [{ torch: true }] },
     async applyConstraints(value) { applied = value; }
@@ -196,6 +196,7 @@ test('touch focus maps a cropped preview to the camera and preserves light setti
   assert.equal(applied.advanced[0].torch, true);
   assert.equal(applied.advanced[1].pointsOfInterest[0].x, 0.25);
   assert.equal(applied.advanced[1].pointsOfInterest[0].y, 0.5);
+  assert.equal(applied.advanced[1].exposureMode, 'continuous');
   assert.equal(element('gem-focus-indicator').hidden, false);
   assert.equal(element('gem-exposure-control').hidden, false);
   element('gem-exposure').value = '1.5';
@@ -209,9 +210,10 @@ test('touch focus maps a cropped preview to the camera and preserves light setti
   assert.equal(element('gem-focus-message').hidden, false);
   supportsPointFocus = false;
   supportsExposure = false;
-  const previousConstraints = applied;
   await video.handlers.click({ clientX: 50, clientY: 50 });
-  assert.equal(applied, previousConstraints);
+  assert.equal(applied.advanced.at(-1).focusMode, 'single-shot');
+  assert.equal(applied.advanced.at(-1).exposureMode, 'continuous');
+  assert.equal(applied.advanced.at(-1).pointsOfInterest, undefined);
   assert.equal(element('gem-focus-indicator').hidden, false);
   assert.equal(element('gem-focus-message').hidden, false);
   assert.equal(element('gem-exposure-control').hidden, true);
