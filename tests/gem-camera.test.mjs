@@ -175,14 +175,15 @@ test('touch focus maps a cropped preview to the camera and preserves light setti
   video.videoWidth = 200;
   video.videoHeight = 100;
   let applied;
+  let supportsPointFocus = true;
+  let reportsPointSettings = true;
   const track = {
     stop() {},
     getCapabilities: () => ({ focusMode: ['single-shot'] }),
-    getSettings: () => ({ pointsOfInterest: applied?.advanced.at(-1).pointsOfInterest || [] }),
+    getSettings: () => reportsPointSettings ? { pointsOfInterest: applied?.advanced.at(-1).pointsOfInterest || [] } : ({}),
     getConstraints: () => ({ advanced: [{ torch: true }] }),
     async applyConstraints(value) { applied = value; }
   };
-  let supportsPointFocus = true;
   const navigator = { mediaDevices: {
     getSupportedConstraints: () => ({ pointsOfInterest: supportsPointFocus }),
     async getUserMedia() { return { getTracks: () => [track], getVideoTracks: () => [track] }; }
@@ -194,8 +195,14 @@ test('touch focus maps a cropped preview to the camera and preserves light setti
   assert.equal(applied.advanced[1].pointsOfInterest[0].x, 0.25);
   assert.equal(applied.advanced[1].pointsOfInterest[0].y, 0.5);
   assert.equal(element('gem-focus-indicator').hidden, false);
+  reportsPointSettings = false;
+  await video.handlers.click({ clientX: 50, clientY: 50 });
+  assert.equal(applied.advanced[1].pointsOfInterest[0].x, 0.5);
+  assert.match(element('gem-focus-message').textContent, /درخواست فوکوس ارسال شد/);
   supportsPointFocus = false;
   await video.handlers.click({ clientX: 50, clientY: 50 });
+  assert.equal(applied.advanced[1].focusMode, 'single-shot');
+  assert.equal(applied.advanced[1].pointsOfInterest, undefined);
   assert.equal(element('gem-focus-indicator').hidden, true);
   assert.equal(element('gem-focus-message').hidden, false);
 });

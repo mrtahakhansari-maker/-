@@ -240,14 +240,29 @@
     const capabilities = track.getCapabilities?.() || {};
     const modes = capabilities.focusMode || [];
     const mode = modes.includes('single-shot') ? 'single-shot' : modes.includes('continuous') ? 'continuous' : null;
-    const supported = navigator.mediaDevices.getSupportedConstraints?.().pointsOfInterest;
+    const supported = navigator.mediaDevices.getSupportedConstraints?.().pointsOfInterest === true || Array.isArray(settings.pointsOfInterest);
     const showMessage = text => {
       focusMessage.textContent = text;
       focusMessage.hidden = false;
       focusTimer = setTimeout(() => { focusMessage.hidden = true; }, 2500);
     };
-    if (!supported || !Array.isArray(settings.pointsOfInterest) || !mode || typeof track.applyConstraints !== 'function') {
+    if (typeof track.applyConstraints !== 'function') {
       showMessage('فوکوس با لمس در این گوشی یا مرورگر در دسترس نیست. برای وضوح، فاصلهٔ دوربین را تغییر دهید.');
+      return;
+    }
+    const previous = track.getConstraints?.() || {};
+    const advanced = (previous.advanced || []).map(({ focusMode, pointsOfInterest, ...other }) => other);
+    if (!supported) {
+      if (mode === 'single-shot') {
+        try {
+          await track.applyConstraints({ ...previous, advanced: [...advanced, { focusMode: mode }] });
+          if (stream === activeStream) showMessage('فوکوس خودکار دوربین فعال شد؛ انتخاب نقطهٔ فوکوس در این دستگاه در دسترس نیست.');
+        } catch {
+          if (stream === activeStream) showMessage('فوکوس خودکار ممکن نشد. برای وضوح، فاصلهٔ دوربین را تغییر دهید.');
+        }
+      } else {
+        showMessage('فوکوس با لمس در این گوشی یا مرورگر در دسترس نیست. برای وضوح، فاصلهٔ دوربین را تغییر دهید.');
+      }
       return;
     }
     const rect = video.getBoundingClientRect();
@@ -261,13 +276,17 @@
     const x = (event.clientX - rect.left - offsetX) / width;
     const y = (event.clientY - rect.top - offsetY) / height;
     if (x < 0 || x > 1 || y < 0 || y > 1) return;
-    const previous = track.getConstraints?.() || {};
-    const advanced = (previous.advanced || []).map(({ focusMode, pointsOfInterest, ...other }) => other);
     try {
-      await track.applyConstraints({ ...previous, advanced: [...advanced, { focusMode: mode, pointsOfInterest: [{ x, y }] }] });
+      const focus = { pointsOfInterest: [{ x, y }] };
+      if (mode) focus.focusMode = mode;
+      await track.applyConstraints({ ...previous, advanced: [...advanced, focus] });
       if (stream !== activeStream) return;
       const actual = track.getSettings?.().pointsOfInterest?.[0];
-      if (!actual || Math.abs(actual.x - x) > 0.02 || Math.abs(actual.y - y) > 0.02) {
+      if (!actual) {
+        showMessage('درخواست فوکوس ارسال شد، اما دوربین تأیید نمی‌کند که نقطهٔ انتخاب‌شده تنظیم شده است.');
+        return;
+      }
+      if (Math.abs(actual.x - x) > 0.02 || Math.abs(actual.y - y) > 0.02) {
         showMessage('فوکوس با لمس در این گوشی یا مرورگر در دسترس نیست. برای وضوح، فاصلهٔ دوربین را تغییر دهید.');
         return;
       }
