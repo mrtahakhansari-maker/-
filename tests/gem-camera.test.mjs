@@ -207,6 +207,8 @@ test('touch focus maps a cropped preview to the camera and preserves light setti
   reportsPointSettings = false;
   await video.handlers.click({ clientX: 50, clientY: 50 });
   assert.equal(applied.advanced.at(-1).pointsOfInterest[0].x, 0.5);
+  assert.equal(applied.advanced.at(-1).exposureCompensation, 0);
+  assert.equal(element('gem-exposure').value, '0');
   assert.equal(element('gem-focus-message').hidden, false);
   supportsPointFocus = false;
   supportsExposure = false;

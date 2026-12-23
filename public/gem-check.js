@@ -30,6 +30,8 @@
   let focusTimer = null;
   let pendingExposure = null;
   let exposureBusy = false;
+  let exposureOperation = null;
+  let focusRequestId = 0;
   let flashEnabled = false;
   let expanded = false;
   let photoParent = null;
@@ -235,6 +237,7 @@
   });
 
   video.addEventListener('click', async event => {
+    const requestId = ++focusRequestId;
     const activeStream = stream;
     const track = activeStream?.getVideoTracks?.()[0];
     if (!track || !video.videoWidth || !video.videoHeight) return;
@@ -288,24 +291,32 @@
       showUnavailable();
       return;
     }
-    const previous = track.getConstraints?.() || {};
-    const advanced = (previous.advanced || []).map(({ focusMode, exposureMode, pointsOfInterest, ...other }) => other);
     try {
+      pendingExposure = null;
+      if (exposureOperation) await exposureOperation;
+      if (stream !== activeStream || requestId !== focusRequestId) return;
+      const previous = track.getConstraints?.() || {};
+      const advanced = (previous.advanced || []).map(({ focusMode, exposureMode, pointsOfInterest, exposureCompensation, ...other }) => other);
       const focus = {};
       if (supported) focus.pointsOfInterest = [{ x, y }];
       if (mode) focus.focusMode = mode;
       if (exposureMode) focus.exposureMode = exposureMode;
+      if (adjustable && exposureMode) focus.exposureCompensation = Math.max(exposure.min, Math.min(exposure.max, 0));
       if (!Object.keys(focus).length) {
         showUnavailable();
         return;
       }
       await track.applyConstraints({ ...previous, advanced: [...advanced, focus] });
-      if (stream !== activeStream) return;
+      if (stream !== activeStream || requestId !== focusRequestId) return;
+      const updatedSettings = track.getSettings?.() || {};
+      if (adjustable && Number.isFinite(updatedSettings.exposureCompensation)) {
+        exposureSlider.value = String(updatedSettings.exposureCompensation);
+      }
       if (!supported) {
         showUnavailable();
         return;
       }
-      const actual = track.getSettings?.().pointsOfInterest?.[0];
+      const actual = updatedSettings.pointsOfInterest?.[0];
       if (!actual || Math.abs(actual.x - x) > 0.02 || Math.abs(actual.y - y) > 0.02) {
         showUnavailable();
         return;
@@ -324,7 +335,7 @@
     pendingExposure = { activeStream, track, value };
     if (exposureBusy) return;
     exposureBusy = true;
-    void (async () => {
+    exposureOperation = (async () => {
       try {
         while (pendingExposure) {
           const request = pendingExposure;
@@ -348,6 +359,7 @@
         }
       } finally {
         exposureBusy = false;
+        exposureOperation = null;
       }
     })();
   });
