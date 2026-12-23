@@ -198,11 +198,11 @@ test('touch focus maps a cropped preview to the camera and preserves light setti
   reportsPointSettings = false;
   await video.handlers.click({ clientX: 50, clientY: 50 });
   assert.equal(applied.advanced[1].pointsOfInterest[0].x, 0.5);
-  assert.match(element('gem-focus-message').textContent, /درخواست فوکوس ارسال شد/);
+  assert.equal(element('gem-focus-message').hidden, true);
   supportsPointFocus = false;
+  const previousConstraints = applied;
   await video.handlers.click({ clientX: 50, clientY: 50 });
-  assert.equal(applied.advanced[1].focusMode, 'single-shot');
-  assert.equal(applied.advanced[1].pointsOfInterest, undefined);
+  assert.equal(applied, previousConstraints);
   assert.equal(element('gem-focus-indicator').hidden, true);
-  assert.equal(element('gem-focus-message').hidden, false);
+  assert.equal(element('gem-focus-message').hidden, true);
 });
