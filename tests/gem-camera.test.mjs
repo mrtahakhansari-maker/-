@@ -50,8 +50,9 @@ test('camera controls follow available cameras and hardware capabilities', async
   vm.runInNewContext(prefix, { document: { getElementById: element }, navigator });
   await element('gem-open-camera').handlers.click();
   await new Promise(resolve => setImmediate(resolve));
-  assert.equal(requests[0].video.width.ideal, 16384);
-  assert.equal(requests[0].video.height.ideal, 16384);
+  assert.equal(requests[0].video.width.ideal, 1920);
+  assert.equal(requests[0].video.height.ideal, 1080);
+  assert.equal(requests[0].video.frameRate.ideal, 30);
   assert.equal(element('gem-switch-camera').hidden, true);
   assert.equal(element('gem-torch').hidden, true);
   assert.equal(element('gem-macro').hidden, false);
@@ -168,7 +169,7 @@ test('touch focus maps a cropped preview to the camera and preserves light setti
   const prefix = source.slice(0, source.indexOf("  document.getElementById('gem-capture')")) + '\n})();';
   const elements = new Map();
   const element = id => {
-    if (!elements.has(id)) elements.set(id, { hidden: true, style: {}, handlers: {}, attributes: {}, classList: { contains: () => true, add() {}, remove() {} }, addEventListener(name, callback) { this.handlers[name] = callback; }, setAttribute(name, value) { this.attributes[name] = value; }, play: async () => {}, getBoundingClientRect: () => ({ left: 0, top: 0, width: 100, height: 100 }) });
+    if (!elements.has(id)) elements.set(id, { hidden: true, style: {}, handlers: {}, attributes: {}, classList: { contains: () => true, add() {}, remove() {}, toggle() {} }, addEventListener(name, callback) { this.handlers[name] = callback; }, setAttribute(name, value) { this.attributes[name] = value; }, play: async () => {}, getBoundingClientRect: () => ({ left: 0, top: 0, width: 100, height: 100 }) });
     return elements.get(id);
   };
   const video = element('gem-video');

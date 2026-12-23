@@ -28,7 +28,8 @@
   let imageCapture = null;
   let photoSettings = {};
   let focusTimer = null;
-  let exposureQueue = Promise.resolve();
+  let pendingExposure = null;
+  let exposureBusy = false;
   let flashEnabled = false;
   let expanded = false;
   let photoParent = null;
@@ -193,7 +194,7 @@
     try {
       if (!navigator.mediaDevices?.getUserMedia) throw new Error('Camera unavailable');
       const constraints = deviceId ? { deviceId: { exact: deviceId } } : { facingMode: { ideal: 'environment' } };
-      const nextStream = await navigator.mediaDevices.getUserMedia({ video: { ...constraints, width: { ideal: 16384 }, height: { ideal: 16384 } }, audio: false });
+      const nextStream = await navigator.mediaDevices.getUserMedia({ video: { ...constraints, width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } }, audio: false });
       if (request !== cameraRequest || !page.classList.contains('active')) {
         nextStream.getTracks().forEach(track => track.stop());
         return;
@@ -257,8 +258,8 @@
     const y = (event.clientY - rect.top - offsetY) / height;
     if (x < 0 || x > 1 || y < 0 || y > 1) return;
     const frame = cameraFrame.getBoundingClientRect();
-    const left = Math.max(28, Math.min(frame.width - 28, event.clientX - frame.left));
-    const top = Math.max(28, Math.min(frame.height - 28, event.clientY - frame.top));
+    const left = Math.max(38, Math.min(frame.width - 38, event.clientX - frame.left));
+    const top = Math.max(38, Math.min(frame.height - 38, event.clientY - frame.top));
     focusIndicator.style.left = `${left}px`;
     focusIndicator.style.top = `${top}px`;
     focusIndicator.hidden = false;
@@ -271,8 +272,9 @@
       exposureSlider.max = String(exposure.max);
       exposureSlider.step = Number.isFinite(exposure.step) && exposure.step > 0 ? String(exposure.step) : 'any';
       exposureSlider.value = String(settings.exposureCompensation ?? Math.max(exposure.min, Math.min(exposure.max, 0)));
-      exposureControl.style.left = `${Math.max(50, Math.min(frame.width - 50, left))}px`;
+      exposureControl.style.left = `${left}px`;
       exposureControl.style.top = `${Math.max(90, Math.min(frame.height - 90, top))}px`;
+      exposureControl.classList.toggle('is-left', left + 85 > frame.width);
     }
     if (!adjustable) focusTimer = setTimeout(() => { focusIndicator.hidden = true; }, 2000);
     const showUnavailable = () => {
@@ -307,21 +309,35 @@
     const track = activeStream?.getVideoTracks?.()[0];
     const value = Number(exposureSlider.value);
     if (!track || !Number.isFinite(value)) return;
-    exposureQueue = exposureQueue.catch(() => {}).then(async () => {
-      if (stream !== activeStream) return;
-      const previous = track.getConstraints?.() || {};
-      const advanced = (previous.advanced || []).map(({ exposureCompensation, ...other }) => other);
-      await track.applyConstraints({ ...previous, advanced: [...advanced, { exposureCompensation: value }] });
-      if (stream !== activeStream) return;
-      const actual = track.getSettings?.().exposureCompensation;
-      if (!Number.isFinite(actual) || Math.abs(actual - value) > 0.02) throw new Error('Exposure change was not confirmed');
-    }).catch(() => {
-      if (stream === activeStream) {
-        exposureControl.hidden = true;
-        focusMessage.textContent = 'تنظیم نور در این دوربین ممکن نشد.';
-        focusMessage.hidden = false;
+    pendingExposure = { activeStream, track, value };
+    if (exposureBusy) return;
+    exposureBusy = true;
+    void (async () => {
+      try {
+        while (pendingExposure) {
+          const request = pendingExposure;
+          pendingExposure = null;
+          if (stream !== request.activeStream) continue;
+          try {
+            const previous = request.track.getConstraints?.() || {};
+            const advanced = (previous.advanced || []).map(({ exposureCompensation, ...other }) => other);
+            await request.track.applyConstraints({ ...previous, advanced: [...advanced, { exposureCompensation: request.value }] });
+            if (stream !== request.activeStream) continue;
+            const actual = request.track.getSettings?.().exposureCompensation;
+            if (!Number.isFinite(actual) || Math.abs(actual - request.value) > 0.02) throw new Error('Exposure change was not confirmed');
+          } catch {
+            if (stream === request.activeStream) {
+              pendingExposure = null;
+              exposureControl.hidden = true;
+              focusMessage.textContent = 'تنظیم نور در این دوربین ممکن نشد.';
+              focusMessage.hidden = false;
+            }
+          }
+        }
+      } finally {
+        exposureBusy = false;
       }
-    });
+    })();
   });
   macroButton.addEventListener('click', async () => {
     if (!macroHint.hidden) {
