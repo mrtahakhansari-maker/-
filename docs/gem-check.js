@@ -13,6 +13,7 @@
   const macroHint = document.getElementById('gem-macro-hint');
   const torchButton = document.getElementById('gem-torch');
   const flashButton = document.getElementById('gem-flash');
+  const lightMenuButton = document.getElementById('gem-light-menu');
   const cameraFrame = document.getElementById('gem-camera-frame');
   const focusIndicator = document.getElementById('gem-focus-indicator');
   const focusMessage = document.getElementById('gem-focus-message');
@@ -125,6 +126,8 @@
     [switchCamera, macroButton, torchButton, flashButton].forEach(button => { button.hidden = true; });
     torchButton.setAttribute('aria-pressed', 'false');
     flashButton.setAttribute('aria-pressed', 'false');
+    cameraFrame.classList.remove?.('is-light-menu-open');
+    lightMenuButton?.setAttribute('aria-expanded', 'false');
     setControlLabel(torchButton, 'روشن کردن چراغ');
     setControlLabel(flashButton, 'فلش: خاموش');
     video.srcObject = null;
@@ -398,6 +401,11 @@
     } catch {
       if (stream === activeStream) { error.textContent = 'تغییر وضعیت چراغ دوربین ممکن نشد.'; error.hidden = false; }
     } finally { torchButton.disabled = false; flashButton.disabled = false; }
+  });
+  lightMenuButton?.addEventListener('click', () => {
+    const open = !cameraFrame.classList.contains?.('is-light-menu-open');
+    cameraFrame.classList.toggle?.('is-light-menu-open', open);
+    lightMenuButton.setAttribute('aria-expanded', String(open));
   });
   flashButton.addEventListener('click', async () => {
     const activeStream = stream;
