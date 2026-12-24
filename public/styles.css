@@ -1,4 +1,4 @@
-
+@import url('https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;600;700;800&display=swap');
     /* ==========================================================
        1) توکن‌های طراحی — Design Tokens
        ========================================================== */
@@ -69,7 +69,7 @@
 
       --nav-h: 68px;
       --container: 1180px;
-      --font: "Estedad", "Segoe UI", Tahoma, sans-serif;
+      --font: "Vazirmatn", "Segoe UI", Tahoma, sans-serif;
     }
 
     /* ==========================================================
